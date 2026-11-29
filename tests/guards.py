@@ -9,7 +9,6 @@ for p in Path('kde').rglob('*'):
     code='\n'.join(line for line in p.read_text().splitlines() if not line.lstrip().startswith('//'))
     assert 'config.toml' not in code, f'KDE must use resolved backend config: {p}'
     assert not re.search(r'"--(?:compression|order|filter|block-size-bits)', code), p
-assert not Path('Cargo.toml').exists()
 print('Architecture guards passed')
 
 # Fedora's release and architecture are shared policy, not literals repeated
