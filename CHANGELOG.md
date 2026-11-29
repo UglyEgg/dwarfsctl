@@ -112,7 +112,7 @@ Initial release.
 
 ### Engine and packaging
 
-- Replaced the original Rust backend with a C++/Qt backend and a private engine
+- Introduced a C++/Qt backend and a private engine
   built from pinned DwarFS 0.15.7 source.
 - Added Fedora 44, Debian 13 and Ubuntu 26.04 packages for x86-64.
 - Included corresponding application source, pinned DwarFS source and license

@@ -123,8 +123,7 @@ private Q_SLOTS:
 
     // --- encoding ----------------------------------------------------------
 
-    // A mountpoint or filename may contain spaces or non-ASCII. The Rust backend
-    // shipped a bug of exactly this class, so it is covered explicitly.
+    // Mountpoints and filenames may contain spaces or non-ASCII characters.
     void roundTripsEncodedPaths()
     {
         const auto r = resolve(

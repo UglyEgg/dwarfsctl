@@ -20,8 +20,8 @@ The same tools are available directly in Dolphin, with file previews, an image
 Properties page and mounted volumes in Places. A Plasma tray application gives
 you quick access to mounted images and shared settings.
 
-The application ships the DwarFS engine it was tested with. Users do not need
-to install DwarFS command-line tools or Rust.
+The application ships the DwarFS engine it was tested with, so installation
+does not require separate DwarFS command-line tools.
 
 Visit [dwfs.entropy.quest](https://dwfs.entropy.quest/) for the project overview,
 everyday guide and downloads.
