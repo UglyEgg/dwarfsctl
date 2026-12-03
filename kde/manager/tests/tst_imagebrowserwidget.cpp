@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "imagebrowserwidget.h"
 #include <KLocalizedString>
@@ -46,6 +46,16 @@ import json,sys,time,os
 if sys.argv[1]=='config':
     print(json.dumps(dict(ok=True,details=dict(command_timeout_ms=300000,build_timeout_ms=0,open_after_mount=True))))
     sys.exit()
+if sys.argv[1]=='find':
+    query=sys.argv[2].removeprefix('--name=')
+    assert sys.argv[3]=='--'
+    if query=='slow': time.sleep(0.4)
+    hit=dict(name='report [*].txt',path='/folder/report [*].txt',mode=33188,size=32)
+    result=[hit] if query in ('report','slow','broken') else []
+    details=dict(entries=result,truncated=query=='report')
+    if query=='broken': details['entries'].append(dict(hit,path='/../report [*].txt'))
+    print(json.dumps(dict(ok=True,command='find',details=details)))
+    sys.exit()
 image=sys.argv[2]
 path=sys.argv[4]
 assert sys.argv[1]=='ls' and sys.argv[3]=='--path' and sys.argv[5]=='--children-only'
@@ -53,6 +63,7 @@ if os.path.basename(image)=='slow': time.sleep(0.4)
 def e(name,mode,size=None):
     return dict(name=name,path=('/' if path=='/' else path+'/')+name,mode=mode,is_dir=mode in (16877,41471),size=size)
 entries=[e('folder',16877),e('large',33188,1000),e('<b>[*] Ω.dwarfs',33188,9),e('link',41471,4),e('socket',49645)] if path=='/' else []
+if os.path.basename(image)=='searchable' and path=='/folder': entries=[e('report [*].txt',33188,32)]
 if os.path.basename(image) in ('wide','invalid-wide'): entries=[e('entry-%05d'%i,33188,i) for i in range(2048)]
 if os.path.basename(image)=='invalid-wide': entries[-1]=entries[0]
 if os.path.basename(image)=='invalid': entries=[dict(name='bad',path='/a/../bad',mode=33188,size=3)]
@@ -110,6 +121,50 @@ print(json.dumps(dict(ok=True,command='ls',details=dict(entries=entries))))
         browser.findChild<QToolButton *>(QStringLiteral("imageBrowserBack"))->click();
         QTRY_VERIFY_WITH_TIMEOUT(browser.isReady(), 5000);
         QCOMPARE(browser.currentDirectory(), QStringLiteral("/"));
+    }
+    void searchRevealsAndSelectsExactPath()
+    {
+        ImageBrowserWidget browser;
+        browser.setImage(image(QStringLiteral("searchable")));
+        QTRY_VERIFY_WITH_TIMEOUT(browser.isReady(), 5000);
+        browser.showFind();
+        auto *input = browser.findChild<QLineEdit *>(QStringLiteral("imageFindText"));
+        input->setText(QStringLiteral("report"));
+        QTest::keyClick(input, Qt::Key_Return);
+        auto *tree = view(browser);
+        QTRY_VERIFY_WITH_TIMEOUT(browser.isReady(), 5000);
+        QCOMPARE(tree->model()->rowCount(), 1);
+        QVERIFY(!tree->isColumnHidden(3));
+        QCOMPARE(tree->model()->index(0, 3).data().toString(), QStringLiteral("/folder"));
+        auto *state = browser.findChild<QLabel *>(QStringLiteral("imageBrowserState"));
+        QVERIFY(state->text().contains(QStringLiteral("more specific")));
+        tree->selectionModel()->select(tree->model()->index(0, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        QCOMPARE(browser.selectedPaths(), QStringList{QStringLiteral("/folder/report [*].txt")});
+        auto *reveal = browser.findChild<QToolButton *>(QStringLiteral("imageFindReveal"));
+        QVERIFY(reveal->isEnabled());
+        reveal->click();
+        QTRY_VERIFY_WITH_TIMEOUT(browser.isReady(), 5000);
+        QCOMPARE(browser.currentDirectory(), QStringLiteral("/folder"));
+        QCOMPARE(browser.selectedPaths(), QStringList{QStringLiteral("/folder/report [*].txt")});
+        QVERIFY(tree->isColumnHidden(3));
+
+        input->setText(QStringLiteral("no match"));
+        QTest::keyClick(input, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(browser.isReady(), 5000);
+        QCOMPARE(tree->model()->rowCount(), 0);
+        QVERIFY(state->text().contains(QStringLiteral("No matching")));
+        input->setText(QStringLiteral("broken"));
+        QTest::keyClick(input, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(state->text().contains(QStringLiteral("invalid")), 5000);
+        QVERIFY(browser.selectedPaths().isEmpty());
+
+        input->setText(QStringLiteral("slow"));
+        QTest::keyClick(input, Qt::Key_Return);
+        browser.setImage(image(QStringLiteral("other")));
+        QTRY_VERIFY_WITH_TIMEOUT(browser.isReady(), 5000);
+        QTest::qWait(450);
+        QCOMPARE(tree->model()->rowCount(), 5);
+        QVERIFY(tree->isColumnHidden(3));
     }
     void wideDirectoryPublishesValidatedRowsTogether()
     {

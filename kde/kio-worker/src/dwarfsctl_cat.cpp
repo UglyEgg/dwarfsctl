@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "dwarfsctl_cat.h"
@@ -27,7 +27,14 @@ void backendError(QProcess &process, int exitCode, QString *kind, QString *messa
     const QByteArray stdoutBytes = process.readAllStandardOutput().trimmed();
     const QJsonObject envelope = QJsonDocument::fromJson(stdoutBytes).object();
     const QJsonObject error = envelope.value(QStringLiteral("error")).toObject();
-    if (envelope.value(QStringLiteral("details")).toObject().value(QStringLiteral("reason")) == QLatin1String("destination_exists")) {
+    const QString reason = envelope.value(QStringLiteral("details")).toObject()
+                               .value(QStringLiteral("reason")).toString();
+    if (reason == QLatin1String("destination_permissions")) {
+        *kind = QStringLiteral("DestinationPermissions");
+        *message = error.value(QStringLiteral("message")).toString();
+        return;
+    }
+    if (reason == QLatin1String("destination_exists")) {
         *kind = QStringLiteral("DestinationExists");
         *message = error.value(QStringLiteral("message")).toString();
         return;
@@ -112,6 +119,7 @@ CopyOutResult copyOutToLocal(const QString &imagePath,
                              const QString &innerPath,
                              const QString &destination,
                              bool overwrite,
+                             int permissions,
                              const std::function<bool()> &cancelled)
 {
     CopyOutResult out;
@@ -142,6 +150,8 @@ CopyOutResult copyOutToLocal(const QString &imagePath,
     if (overwrite) {
         arguments.append(QStringLiteral("--force"));
     }
+    if (permissions != -1)
+        arguments.append(QStringLiteral("--output-mode=%1").arg(permissions & 07777, 0, 8));
     process.setArguments(arguments);
     process.start();
     if (!process.waitForStarted(10000)) {

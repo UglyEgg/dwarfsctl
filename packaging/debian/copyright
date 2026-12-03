@@ -1,0 +1,19 @@
+DwarFSctl is maintained by Richard Majewski <uglyegg@entropy.quest>.
+Application source: https://github.com/UglyEgg/dwarfsctl
+Bundled DwarFS 0.15.10 source: https://github.com/mhx/dwarfs/releases/tag/v0.15.10
+
+The DwarFSctl application is copyright 2026 Richard Majewski and licensed
+under the GNU General Public License version 3 or any later version. The
+complete GPL version 3 text is in /usr/share/common-licenses/GPL-3 and
+/usr/share/licenses/dwarfsctl/LICENSE.
+
+The DwarFS Utility AppStream metadata is dedicated under CC0-1.0.
+The two local patches to the MIT-licensed DwarFS extractor are distributed
+under the MIT license. Their source and the pinned upstream source archive
+are installed under /usr/share/dwarfsctl/sources/.
+
+The bundled DwarFS code and header dependencies retain their own licenses
+and copyright notices. The package includes the original notices and license
+texts under /usr/share/licenses/dwarfsctl/dwarfs/ and
+/usr/share/licenses/dwarfsctl/headers/. For an overview, see
+/usr/share/licenses/dwarfsctl/THIRD_PARTY_NOTICES.md.

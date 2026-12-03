@@ -105,7 +105,7 @@ Run execute(std::string const &program, std::vector<std::string> const &args,
   const bool building = !args.empty() && args[0] == "mkdwarfs" &&
                         std::find(args.begin(), args.end(), "-i") != args.end();
   const bool structured = program == engine_path() && !args.empty() &&
-      (args[0] == "inspect" || args[0] == "ls" || args[0] == "version" ||
+      (args[0] == "inspect" || args[0] == "ls" || args[0] == "find" || args[0] == "version" ||
        (args[0] == "dwarfsck" && std::find(args.begin(), args.end(), "--json") != args.end()) ||
        (args[0] == "mkdwarfs" && std::find(args.begin(), args.end(), "--long-help") != args.end()));
   auto drainOutput = [&] {

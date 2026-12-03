@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest> -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<component type="desktop-application">
+  <id>org.quest.entropy.dwarfsctl.Manager</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>DwarFS Utility</name>
+  <summary>Create, browse, and extract compressed filesystem images</summary>
+  <developer id="quest.entropy">
+    <name>Richard Majewski</name>
+  </developer>
+  <description>
+    <p>DwarFS Utility manages compressed DwarFS filesystem images on KDE Plasma. Inspect an image, compare its original and compressed sizes, and explore which folders take up the most space.</p>
+    <p>Browse an image and extract selected files without mounting it. Mount the image read-only to open it as a volume in Dolphin. The same installation also provides image actions in Dolphin and volume controls in the system tray.</p>
+  </description>
+  <launchable type="desktop-id">org.quest.entropy.dwarfsctl.Manager.desktop</launchable>
+  <provides>
+    <binary>dwarfsctl-manager</binary>
+  </provides>
+  <url type="homepage">https://dwfs.entropy.quest/</url>
+  <url type="bugtracker">https://github.com/UglyEgg/dwarfsctl/issues</url>
+  <url type="help">https://dwfs.entropy.quest/guide/</url>
+  <url type="vcs-browser">https://github.com/UglyEgg/dwarfsctl</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Overview of a compressed image</caption>
+      <image>https://dwfs.entropy.quest/assets/utility-overview.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Browse the files and folders in an image</caption>
+      <image>https://dwfs.entropy.quest/assets/utility-files.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Explore folders by size in Size Map</caption>
+      <image>https://dwfs.entropy.quest/assets/utility-contents.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.14.1" date="2026-11-24"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

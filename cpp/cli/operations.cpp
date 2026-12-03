@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core.h"
+#include "../common/preview_marker.h"
 #include <QCryptographicHash>
 #include <QFile>
 #include <QStandardPaths>
@@ -18,10 +19,17 @@
 #include <set>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 namespace ctl {
 namespace {
+
+bool storage_full(fs::path const &directory) {
+  struct statvfs space {};
+  return ::statvfs(directory.c_str(), &space) == 0 &&
+         (space.f_bavail == 0 || (space.f_files != 0 && space.f_favail == 0));
+}
 
 fs::path checked_preview_stage(fs::path const &raw, fs::path const &dest)
 {
@@ -46,7 +54,9 @@ public:
       : fd(::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) {
     struct stat info {};
     if (fd >= 0 && (::fstat(fd, &info) != 0 || info.st_uid != ::geteuid() ||
-        (info.st_mode & 0777) != 0700 || !(info.st_mode & S_ISVTX) ||
+        (info.st_mode & 0777) != 0700 ||
+        (dwarfsctl::hasPreviewMarker(fd) ? !dwarfsctl::validPreviewMarker(fd)
+                                         : !(info.st_mode & S_ISVTX)) ||
         ::flock(fd, mode | LOCK_NB) != 0)) {
       ::close(fd);
       fd = -1;
@@ -75,11 +85,13 @@ void reclaim_abandoned_previews(fs::path const &parent, fs::path const &current)
 
     // Walk the pinned directory and unlink only files created by the preview flow.
     const auto pinned = fs::path("/proc/self/fd") / std::to_string(fd);
+    const bool marker = dwarfsctl::validPreviewMarker(fd);
     std::error_code scanError;
     bool unexpected = false;
     for (fs::directory_iterator items(pinned, scanError), done;
          !scanError && items != done; items.increment(scanError)) {
       const auto name = items->path().filename().string();
+      if (marker && name == dwarfsctl::previewMarkerName) continue;
       const bool temporary = name.starts_with(".dwarfsctl-") && name.size() == 17;
       struct stat file {};
       if ((!temporary && name != preview_candidate) ||
@@ -89,6 +101,7 @@ void reclaim_abandoned_previews(fs::path const &parent, fs::path const &current)
         unexpected = true;
     }
     if (scanError || unexpected) continue;
+    if (marker && ::unlinkat(fd, dwarfsctl::previewMarkerName, 0) != 0) continue;
     struct stat held {}, named {};
     if (::fstat(fd, &held) == 0 && ::lstat(path.c_str(), &named) == 0 &&
         held.st_dev == named.st_dev && held.st_ino == named.st_ino)
@@ -304,8 +317,10 @@ J listing(J const &tree) {
 }
 J read_command(Input const &in, Config const &) {
   fs::path image = in.positions[0];
-  if (!fs::is_regular_file(image))
-    throw Error(4, "image is not a regular file: " + image.string());
+  std::error_code source_status;
+  if (!fs::is_regular_file(image, source_status))
+    throw Error(4, "image is not an accessible regular file: " + image.string(),
+                {{"reason", "image_unavailable"}});
   if (in.command == "cat") {
     auto inner = in.positions[1];
     fs::path dest = output_path(in.positions[2]);
@@ -316,11 +331,33 @@ J read_command(Input const &in, Config const &) {
     for (auto const &p : fs::path(inner))
       if (p == "." || p == "..")
         throw Error(4, "dot path components are not allowed");
+    std::optional<unsigned> outputMode;
+    if (in.has("output-mode")) {
+      const auto raw = in.get("output-mode");
+      unsigned mode = 0;
+      const auto [end, error] = std::from_chars(raw.data(), raw.data() + raw.size(), mode, 8);
+      if (error != std::errc() || end != raw.data() + raw.size() || mode > 07777)
+        throw Error(2, "invalid octal output mode");
+      outputMode = mode;
+    }
     CopyStaging ownedStaging(dest.parent_path());
     Temp tmp(ownedStaging.directory);
     auto r = engine("cat", {image.string(), inner}, tmp.path);
     require_success(r);
     auto bytes = fs::file_size(tmp.path);
+    if (outputMode) {
+      const int fd = ::open(tmp.path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+      int failure = fd < 0 ? errno : 0;
+      if (fd >= 0) {
+        if (::fchmod(fd, static_cast<mode_t>(*outputMode)) != 0)
+          failure = errno;
+        ::close(fd);
+      }
+      if (failure)
+        throw Error(9, "cannot set output permissions for " + dest.string() + ": " +
+                           std::strerror(failure),
+                    {{"reason", "destination_permissions"}, {"errno", failure}});
+    }
     publish(tmp.path, dest, in.has("force"));
     auto first = inner.find_first_not_of('/');
     return {{"inner_path", inner},
@@ -339,9 +376,11 @@ J read_command(Input const &in, Config const &) {
       throw Error(4, "extraction destination already exists: " + dest.string(), {{"reason", "destination_exists"}});
     auto staging = std::make_unique<QTemporaryDir>(
         qs((dest.parent_path() / ".dwarfsctl-extract-XXXXXX").string()));
-    if (!staging->isValid())
+    if (!staging->isValid()) {
+      const char *reason = storage_full(dest.parent_path()) ? "destination_full" : "destination_unavailable";
       throw Error(9, "cannot create extraction staging directory beside " +
-                         dest.string());
+                         dest.string() + ": " + str(staging->errorString()), {{"reason", reason}});
+    }
     fs::path extract_dest = staging->path().toStdString();
     auto args = extractionArguments(in.many("arg"));
     Run r;
@@ -381,13 +420,26 @@ J read_command(Input const &in, Config const &) {
                   {"-i", resolved_path(image), "-o", extract_dest.string()});
       r = engine("dwarfsextract", args);
     }
-    require_success(r);
+    try {
+      require_success(r);
+    } catch (Error &error) {
+      if (!fs::is_regular_file(image, source_status))
+        error.details["reason"] = "image_unavailable";
+      else if (storage_full(dest.parent_path()))
+        error.details["reason"] = "destination_full";
+      throw;
+    }
     cancellation_point();
     if (::syscall(SYS_renameat2, AT_FDCWD, extract_dest.c_str(), AT_FDCWD,
-                  dest.c_str(), RENAME_NOREPLACE) != 0)
-      throw Error(errno == EEXIST ? 4 : 9,
+                  dest.c_str(), RENAME_NOREPLACE) != 0) {
+      const int failure = errno;
+      J details = J::object();
+      if (failure == EEXIST) details["reason"] = "destination_exists";
+      if (failure == ENOSPC || failure == EDQUOT) details["reason"] = "destination_full";
+      throw Error(failure == EEXIST ? 4 : 9,
                   "cannot publish extraction directory " + dest.string() +
-                      ": " + std::strerror(errno));
+                      ": " + std::strerror(failure), details);
+    }
     J details = {{"dest", in.positions[1]}, {"tool", r.payload}};
     if (!paths.empty())
       details["selected_paths"] = paths;
@@ -402,6 +454,15 @@ J read_command(Input const &in, Config const &) {
     if (!r.out.isEmpty())
       r.payload["json"] = J::parse(r.out.toStdString());
     return {{"tool", r.payload}};
+  }
+  if (in.command == "find") {
+    auto result = engine("find", {image.string(), in.get("name")});
+    require_success(result);
+    auto matches = J::parse(result.out.toStdString());
+    if (!matches.is_object() || !matches.contains("entries") || !matches["entries"].is_array() ||
+        !matches.contains("truncated") || !matches["truncated"].is_boolean())
+      throw Error(9, "invalid image search response");
+    return matches;
   }
   if (in.command == "ls" && in.has("path")) {
     const auto mode = in.has("entry-only") ? "entry" : in.has("children-only") ? "children" : "subtree";
@@ -527,21 +588,39 @@ J build_command(Input const &in, Config const &cfg) {
     if (previewLease->descriptor() < 0)
       throw Error(4, "preview staging directory has no active lease");
     reclaim_abandoned_previews(dest.parent_path(), stage);
-
-    const auto relative = stage.lexically_relative(fs::path(actual[1]));
-    if (!relative.empty() && *relative.begin() != "..") {
-      // DwarFS uses the first matching rule. Exclude this exact private
-      // directory before applying any filters from the compression profile.
-      std::string rule = "--filter=- /";
-      for (char c : relative.generic_string()) {
-        if (std::string_view(R"(*?[]\)").contains(c)) rule += '\\';
-        rule += c;
-      }
-      actual.insert(actual.begin() + 4, rule + '/');
-    }
   }
   Temp temp(stage.empty() ? dest.parent_path() : stage);
   actual[3] = temp.path.string();
+
+  // List mode only visits explicitly selected entries. It cannot be combined
+  // with filters, even when the output and preview staging are below the source.
+  const bool explicit_inputs = std::any_of(args.begin(), args.end(), [](auto const &arg) {
+    return arg == "--input-list" || arg.starts_with("--input-list=");
+  });
+  if (!explicit_inputs) {
+    const fs::path input_root(actual[1]);
+    auto exclude = [&](fs::path const &path, bool directory) {
+      const auto relative = path.lexically_relative(input_root);
+      if (relative.empty() || relative == "." || *relative.begin() == "..")
+        return;
+      // Anchor the literal path and put it before any profile filters. DwarFS
+      // uses the first matching rule and appends '/' to directory names.
+      std::string rule = "--filter=- /";
+      for (char c : relative.generic_string()) {
+        if (std::string_view(R"(*?[]{}\)").contains(c))
+          rule += '\\';
+        rule += c;
+      }
+      if (directory)
+        rule += '/';
+      actual.insert(actual.begin() + 4, std::move(rule));
+    };
+    exclude(dest, false);
+    if (stage.empty())
+      exclude(temp.path, false);
+    else
+      exclude(stage, true);
+  }
   std::erase(actual, "--force");
   std::erase(actual, "-f");
   actual.push_back("--force");

@@ -12,9 +12,10 @@
 </p>
 
 DwarFSctl brings compressed filesystem images to the KDE desktop. Open **DwarFS
-Utility**, the standalone app, to create images, inspect their contents, compare
-compression, mount volumes and extract files. The Files view lets you browse
-and select items to extract; Size Map shows what takes up space.
+Utility**, the graphical app, to create images, inspect their contents, compare
+compression and extract files. The native installation also supports mounting.
+Use Files to browse and select items to extract, and Size Map to see what takes
+up space.
 
 The same tools are available directly in Dolphin, with file previews, an image
 Properties page and mounted volumes in Places. A Plasma tray application gives
@@ -41,22 +42,28 @@ folders, then choose **Extract Selected…**. Choose **Extract All…** for the 
 image. Both actions create a new folder inside your chosen destination and keep
 the original folder paths; existing folders are never overwritten.
 
+Press **Ctrl+F** for **Find in Image** to search filenames across the whole
+image without mounting it. Select a result to reveal it in its folder or
+extract it directly.
+
+![DwarFS Utility Files tab showing a selected file ready to extract](docs/screenshots/utility-files.png)
+
 Switch to **Size Map** to explore folders by size. Point to a ring to see its
 path and contents.
 
-![DwarFS Utility showing the Content Rings view](docs/screenshots/utility-contents.png)
+![DwarFS Utility Size Map showing the logical sizes of folders](docs/screenshots/utility-contents.png)
 
-Screenshots show DwarFSctl 0.13.1 with a sample image containing project
-documentation, artwork and source files, rendered with KDE's Breeze style.
-Version 0.14.0 adds Files and renames Contents to Size Map.
+Screenshots use a sample image containing project documentation, artwork and
+source files, rendered with KDE's Breeze style.
 
 ## Install
 
 Downloads are covered by a GPG-signed checksum manifest. The Fedora RPMs also
 carry package signatures.
 
-Release packages target Fedora 45 on x86-64 and ARM64, plus Debian 13,
-Ubuntu 26.04 and Arch Linux on x86-64.
+Release packages target Fedora 45, Debian 13, Ubuntu 26.04, and Arch Linux on
+x86-64, plus KDE neon User Edition on its Ubuntu 24.04 base. The Fedora 45 ARM64 package is a preview awaiting native Plasma
+verification.
 Download the package for your distribution from the
 [latest release](https://github.com/UglyEgg/dwarfsctl/releases/latest), then
 install it with the distribution package manager:
@@ -74,6 +81,37 @@ sudo pacman -U ./dwarfs-dolphin-*.pkg.tar.zst
 
 Log out and back in after the first installation so Plasma and Dolphin discover
 every component. Package upgrades normally need only a Dolphin and tray restart.
+
+### Standalone Utility
+
+Standalone x86-64 Flatpak and AppImage downloads run DwarFS Utility on Wayland,
+including on systems where native packages cannot be installed. They provide
+creation, inspection, browsing, search, integrity checks and extraction.
+Mounting, Dolphin integration and the Plasma tray require a native package.
+Checksum manifests are available in the native package and AppImage.
+
+Download the bundle from the release page. For Flatpak, first configure
+[Flathub](https://flathub.org/setup), then install the downloaded file:
+
+```sh
+flatpak install --user ./DwarFS-Utility-1.0.0-x86_64.flatpak
+flatpak run org.quest.entropy.dwarfsctl.Utility
+```
+
+For AppImage, make the file executable and run it. It requires FUSE support;
+if that is unavailable, use the extract-and-run option:
+
+```sh
+chmod +x ./DwarFS-Utility-1.0.0-x86_64.AppImage
+./DwarFS-Utility-1.0.0-x86_64.AppImage
+# Without FUSE:
+./DwarFS-Utility-1.0.0-x86_64.AppImage --appimage-extract-and-run
+```
+
+To add its launcher and task icon, run the AppImage with `--install-desktop`
+from the location where you plan to keep it. Use `--remove-desktop` to remove
+that launcher. See the [packaging guide](packaging/README.md#standalone-utility-packages)
+for build and source details.
 
 ## Use it
 
@@ -114,8 +152,8 @@ dwarfsctl extract ./archive.dwarfs ./selected --path /Documents
 dwarfsctl unmount ./archive.dwarfs
 ```
 
-Run `man dwarfsctl` or `dwarfsctl COMMAND --help` for the version-matched command
-reference.
+Run `man dwarfsctl` for command arguments and the compatibility policy. Use
+`dwarfsctl --help` for the command list.
 
 ### Verify a release
 
@@ -176,4 +214,4 @@ decisions. I use AI coding assistants to help write and review code, develop
 tests, and draft documentation. I decide what ships and take responsibility for
 each release.
 
-Copyright © 2026 Richard Majewski · Varanid Works.
+Copyright © 2026 Richard Majewski.

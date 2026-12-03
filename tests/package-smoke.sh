@@ -38,6 +38,15 @@ test -f /usr/share/applications/dwarfsctl-open.desktop
 test -f /usr/share/applications/org.quest.entropy.dwarfsctl.Manager.desktop
 desktop-file-validate /usr/share/applications/org.quest.entropy.dwarfsctl.Manager.desktop
 grep -qx 'Exec=dwarfsctl-manager %F' /usr/share/applications/org.quest.entropy.dwarfsctl.Manager.desktop
+python3 - <<'APPSTREAM'
+from xml.etree import ElementTree
+
+desktop_id = "org.quest.entropy.dwarfsctl.Manager"
+metadata = ElementTree.parse(f"/usr/share/metainfo/{desktop_id}.metainfo.xml").getroot()
+assert metadata.get("type") == "desktop-application"
+assert metadata.findtext("id") == desktop_id
+assert metadata.findtext("launchable[@type='desktop-id']") == f"{desktop_id}.desktop"
+APPSTREAM
 QT_QPA_PLATFORM=offscreen /usr/bin/dwarfsctl-manager --version
 properties_plugin=$(find /usr/lib /usr/lib64 -type f \
   -path '*/qt6/plugins/kf6/propertiesdialog/dwarfspropertiesplugin.so' \
@@ -83,6 +92,15 @@ test -f /usr/share/icons/hicolor/scalable/apps/dwarfsctl.svg
 grep -qx 'Icon=dwarfsctl' /usr/share/applications/dwarfsctl-tray.desktop
 test -f /usr/share/dbus-1/services/org.quest.entropy.dwarfsctl.Tray.service
 test -f /usr/share/dwarfsctl/sources/dwarfs-0.15.10.tar.xz
+for notice in CC0-1.0.txt MIT.txt THIRD_PARTY_NOTICES.md; do
+  test -s "/usr/share/licenses/dwarfsctl/$notice"
+done
+. /etc/os-release
+case "$ID" in
+  debian|ubuntu|neon)
+    grep -q 'https://github.com/mhx/dwarfs/releases/tag/v0.15.10' /usr/share/doc/dwarfs-dolphin/copyright
+    ;;
+esac
 QT_QPA_PLATFORM=offscreen /usr/bin/dwarfsctl-thumbnailer "$test_home/test.dwarfs" "$test_home/thumbnail.png" 128
 test -s "$test_home/thumbnail.png"
 # A freshly activated authority may still be reconciling its registry. Busy is

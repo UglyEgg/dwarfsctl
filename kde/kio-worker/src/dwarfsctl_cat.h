@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Reads file contents out of an image, via `dwarfsctl cat`.
@@ -53,13 +53,15 @@ MaterialisedFile materialise(const QString &imagePath, const QString &innerPath)
 ///
 /// This uses the backend's staged, atomic publication instead of materialising
 /// into a KIO temp directory and copying the bytes a second time. Existing
-/// destinations are preserved unless overwrite is true. The cancellation hook
+/// destinations are preserved unless overwrite is true. A mode other than -1
+/// is applied to the staged file before publication. The cancellation hook
 /// is polled while the backend runs and may be empty when cancellation is not
 /// needed.
 CopyOutResult copyOutToLocal(const QString &imagePath,
                              const QString &innerPath,
                              const QString &destination,
                              bool overwrite,
+                             int permissions = -1,
                              const std::function<bool()> &cancelled = {});
 
 /// Delete a file produced by materialise(), and the directory holding it.

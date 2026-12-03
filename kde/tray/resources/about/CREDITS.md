@@ -2,8 +2,11 @@
 
 ## DwarFSctl
 
-**Richard Majewski · Varanid Works** — application design and development,
-KDE integration, packaging, and visual identity.
+**Richard Majewski** — application design and development,
+KDE integration, packaging, and visual identity. Richard created the main
+About illustration using GPT‑5.5 Pro and ChatGPT Images 2.0. The four About
+shortcut icons (homepage, GitHub, OpenDesktop, and license) were created with
+image generation in OpenAI Codex.
 
 ## Foundation
 

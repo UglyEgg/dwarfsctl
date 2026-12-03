@@ -29,7 +29,19 @@ with tempfile.TemporaryDirectory(prefix='dwarfsctl-cpp-') as tmp:
         assert p.returncode==code, (cmd,p.returncode,doc,p.stderr)
         assert doc['ok']==(code==0),doc
         assert set(('ok','command','image','details','warnings','warning_objects','error')) <= doc.keys()
-        if code: assert doc['error']['code']==code
+        assert isinstance(doc['command'], str)
+        assert doc['image'] is None or isinstance(doc['image'], str)
+        assert doc['details'] is None or isinstance(doc['details'], dict)
+        assert isinstance(doc['warnings'], list) and isinstance(doc['warning_objects'], list)
+        assert all(isinstance(warning, str) for warning in doc['warnings'])
+        assert all(isinstance(warning['code'], str) and isinstance(warning['message'], str)
+                   for warning in doc['warning_objects'])
+        if code:
+            error = doc['error']
+            assert type(error['code']) is int and error['code'] == code
+            assert isinstance(error['kind'], str) and isinstance(error['message'], str)
+        else:
+            assert doc['error'] is None
         checks+=1
         return doc['details'] if code==0 else doc
 
@@ -143,6 +155,56 @@ with tempfile.TemporaryDirectory(prefix='dwarfsctl-cpp-') as tmp:
         assert img.stat().st_size==retained['summary']['image_bytes']
         assert os.stat(img).st_ino==os.stat(candidate).st_ino
     assert img.is_file() and not stage.exists()
+    # A document portal may report 0700 while omitting the sticky marker.
+    portable_output=root/'portable-preview.dwarfs'
+    with tempfile.TemporaryDirectory(prefix='.dwarfsctl-preview-', dir=root) as stage_name:
+        stage=Path(stage_name)
+        stage.chmod(0o700)
+        marker=stage/'.dwarfsctl-preview-lease'
+        marker.write_bytes(b'not a preview lease')
+        marker.chmod(0o600)
+        run('build',src,'--output',portable_output,'--preview','--preview-stage',stage,code=4)
+        marker.unlink()
+        external_marker=root/'external-marker'
+        external_marker.write_bytes(b'DwarFSctl preview lease v1\n')
+        external_marker.chmod(0o600)
+        marker.symlink_to(external_marker)
+        run('build',src,'--output',portable_output,'--preview','--preview-stage',stage,code=4)
+        marker.unlink()
+        def marker_for(directory):
+            identity=directory.stat()
+            return f'DwarFSctl preview lease v1\n{identity.st_dev}:{identity.st_ino}\n'.encode()
+        marker.write_bytes(marker_for(stage))
+        marker.chmod(0o600)
+        stale=root/'.dwarfsctl-preview-portal'
+        stale.mkdir(mode=0o700)
+        (stale/'.dwarfsctl-preview-lease').write_bytes(marker_for(stale))
+        (stale/'.dwarfsctl-preview-lease').chmod(0o600)
+        (stale/'candidate.dwarfs').write_bytes(b'abandoned preview')
+        other_view=root/'.dwarfsctl-preview-other0'
+        other_view.mkdir(mode=0o700)
+        other_view.chmod(0o1700)
+        (other_view/'.dwarfsctl-preview-lease').write_bytes(marker.read_bytes())
+        (other_view/'.dwarfsctl-preview-lease').chmod(0o600)
+        (other_view/'candidate.dwarfs').write_bytes(b'active through another view')
+        held=os.open(stale,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            fcntl.flock(held,fcntl.LOCK_SH)
+            measured=run('build',src,'--output',portable_output,'--preview','--preview-stage',stage)
+            assert (stale/'candidate.dwarfs').read_bytes()==b'abandoned preview'
+        finally:
+            os.close(held)
+        measured=run('build',src,'--output',portable_output,'--preview','--preview-stage',stage)
+        assert not stale.exists() and not portable_output.exists()
+        assert (other_view/'candidate.dwarfs').read_bytes()==b'active through another view'
+        assert (other_view/'.dwarfsctl-preview-lease').read_bytes()==marker.read_bytes()
+        candidate=Path(measured['preview_candidate'])
+        run('build',src,'--output',portable_output,'--publish-preview',candidate,
+            '--expected-size',candidate.stat().st_size)
+        assert portable_output.is_file()
+    external_marker.unlink()
+    for child in other_view.iterdir(): child.unlink()
+    other_view.rmdir()
     nested_destination=src/'sub[1]*'
     nested_destination.mkdir()
     with tempfile.TemporaryDirectory(prefix='.dwarfsctl-preview-', dir=nested_destination) as stage_name:
@@ -152,6 +214,40 @@ with tempfile.TemporaryDirectory(prefix='dwarfsctl-cpp-') as tmp:
                    '--preview','--preview-stage',stage)
         assert nested['summary']['files']==14, nested['summary']
     nested_destination.rmdir()
+    # Read the completed image directly with the pinned engine. A CLI success
+    # envelope alone cannot establish which files were archived.
+    in_place = root / 'in-place'
+    in_place.mkdir()
+    in_place_image = in_place / 'result{old,new}?.dwarfs'
+    source_entries = {'note.txt': b'notes', 'resultoldX.dwarfs': b'keep'}
+    for name, payload in source_entries.items():
+        (in_place / name).write_bytes(payload)
+
+    def image_entries(image):
+        observed = subprocess.run([engine, 'ls', str(image), '/', 'children'],
+                                  check=True, capture_output=True, env=env)
+        return sorted((entry['name'], entry['size']) for entry in json.loads(observed.stdout)['entries'])
+
+    expected = sorted((name, len(payload)) for name, payload in source_entries.items())
+    in_place_args = ('build', in_place, '--output', in_place_image)
+    in_place_preview = run(*in_place_args, '--preview')
+    assert in_place_preview['summary']['files'] == len(expected)
+    assert not in_place_image.exists()
+    run(*in_place_args)
+    assert image_entries(in_place_image) == expected
+    run(*in_place_args, '--force')
+    assert image_entries(in_place_image) == expected
+    assert not list(in_place.glob('.dwarfsctl-*'))
+
+    input_list = root / 'explicit-inputs.txt'
+    input_list.write_text('note.txt\n')
+    with tempfile.TemporaryDirectory(prefix='.dwarfsctl-preview-', dir=in_place) as stage_name:
+        stage = Path(stage_name)
+        stage.chmod(0o1700)
+        measured_list = run(*in_place_args, '--preview', '--preview-stage', stage,
+                            f'--mkdwarfs-arg=--input-list={input_list}')
+        assert image_entries(Path(measured_list['preview_candidate'])) == [('note.txt', 5)]
+
     run('build',src,'--output',img,'--preview-stage',root,code=2)
     run('build',src,'--output',img,'--publish-preview',root/'missing',code=2)
     img.unlink()
@@ -198,6 +294,27 @@ with tempfile.TemporaryDirectory(prefix='dwarfsctl-cpp-') as tmp:
     for name in ('@balanced','@fast','@max','@git'):
         flags=run(*profile,'get',name)['profile']['args']
         run('build',src,'--output',root/(name+'.dwarfs'),*[f'--mkdwarfs-arg={v}' for v in flags])
+    search_source = root / 'search-source'
+    (search_source / 'nested').mkdir(parents=True)
+    (search_source / 'nested' / 'Cafe\u0301 [*].txt').write_text('literal match')
+    (search_source / '--help').touch()
+    (search_source / 'nested' / 'loop').symlink_to('..', target_is_directory=True)
+    for index in range(501):
+        (search_source / f'report-{index:03}.txt').touch()
+    search_image = root / 'search.dwarfs'
+    run('build', search_source, '--output', search_image)
+    details = run('find', search_image, '--name=CAFÉ [*]')
+    assert not details['truncated'] and [row['path'] for row in details['entries']] == ['/nested/Cafe\u0301 [*].txt']
+    extracted = root / 'search-match'
+    run('extract', search_image, extracted, '--path=' + details['entries'][0]['path'])
+    assert (extracted / 'nested' / 'Cafe\u0301 [*].txt').read_text() == 'literal match'
+    assert run('find', search_image, '--name', '--help')['entries'][0]['path'] == '/--help'
+    assert run('find', search_image, '--name=loop')['entries'][0]['is_dir'] is False
+    assert run('find', search_image, '--name=report')['truncated']
+    assert len(run('find', search_image, '--name=report')['entries']) == 500
+    assert run('find', search_image, '--name=absent') == {'entries': [], 'truncated': False}
+    for query in ('', '  ', '/nested'):
+        run('find', search_image, '--name=' + query, code=2)
     run('ls','--','--config',code=4)
     run('ls','--','--help',code=4)
     before=img.read_bytes();run(*args,code=2)
@@ -237,7 +354,9 @@ with tempfile.TemporaryDirectory(prefix='dwarfsctl-cpp-') as tmp:
     assert (complete/'sub/data.bin').read_bytes()==bytes(range(256))*2048
     collision=root/'collision';collision.mkdir()
     (collision/'hello.txt').write_text('keep')
-    run('extract',img,collision,code=4)
+    assert run('extract',img,collision,code=4)['details']['reason']=='destination_exists'
+    assert run('extract',root/'missing-image.dwarfs',root/'missing-out',code=4)['details']['reason']=='image_unavailable'
+    assert not (root/'missing-out').exists()
     assert (collision/'hello.txt').read_text()=='keep'
     out=root/'selected'
     run('extract',img,out,'--arg=--pattern','--arg=hello.txt')

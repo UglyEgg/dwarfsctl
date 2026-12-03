@@ -75,6 +75,27 @@ private Q_SLOTS:
         dialog->close();
         QTRY_VERIFY(dialog.isNull());
     }
+    void storageAndSourceFailuresOfferANextStep()
+    {
+        for (const auto &test : {
+            std::pair{QStringLiteral("destination_full"), QStringLiteral("Free some space")},
+            std::pair{QStringLiteral("destination_unavailable"), QStringLiteral("choose another folder")},
+            std::pair{QStringLiteral("destination_exists"), QStringLiteral("was kept intact")},
+            std::pair{QStringLiteral("image_unavailable"), QStringLiteral("Reconnect its drive")},
+        }) {
+            QPointer<ExtractionFeedback> dialog = new ExtractionFeedback(QStringLiteral("/tmp/destination"), true);
+            dialog->show();
+            dwarfsplugin::Envelope envelope;
+            envelope.has_error = true;
+            envelope.details.insert(QStringLiteral("reason"), test.first);
+            dialog->failed(QStringLiteral("engine diagnostic"), envelope);
+            QVERIFY(dialog->findChild<QLabel *>(QStringLiteral("extractionSummary"))->text().contains(test.second));
+            QVERIFY(dialog->findChild<QPushButton *>(QStringLiteral("extractionDetails"))->isVisible());
+            QVERIFY(!dialog->findChild<QPushButton *>(QStringLiteral("openExtractedFolder"))->isEnabled());
+            dialog->close();
+            QTRY_VERIFY(dialog.isNull());
+        }
+    }
     void errorAndDestinationArePlainText()
     {
         QPointer<ExtractionFeedback> dialog = new ExtractionFeedback(QStringLiteral("/tmp/<archive>"), true);

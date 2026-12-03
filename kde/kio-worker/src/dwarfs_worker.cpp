@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "dwarfs_worker.h"
@@ -307,6 +307,7 @@ KIO::WorkerResult DwarfsWorker::copy(const QUrl &src,
         resolved.innerPath,
         destination,
         overwrite,
+        permissions,
         [this]() { return wasKilled(); });
     if (!result.ok) {
         if (result.errorKind == QLatin1String("DestinationExists")) {
@@ -318,22 +319,15 @@ KIO::WorkerResult DwarfsWorker::copy(const QUrl &src,
         if (result.errorKind == QLatin1String("Cancelled")) {
             return KIO::WorkerResult::fail(KIO::ERR_USER_CANCELED, result.error);
         }
+        if (result.errorKind == QLatin1String("DestinationPermissions")) {
+            return KIO::WorkerResult::fail(KIO::ERR_CANNOT_CHMOD, result.error);
+        }
         return backendFailure(result.errorKind, result.error, src);
     }
 
     totalSize(result.size);
     processedSize(result.size);
 
-    if (permissions != -1) {
-        const QByteArray encoded = QFile::encodeName(destination);
-        if (::chmod(encoded.constData(), static_cast<mode_t>(permissions & 07777)) != 0) {
-            return KIO::WorkerResult::fail(
-                KIO::ERR_CANNOT_CHMOD,
-                i18n("could not set permissions on %1: %2",
-                     destination,
-                     QString::fromLocal8Bit(std::strerror(errno))));
-        }
-    }
     return KIO::WorkerResult::pass();
 }
 

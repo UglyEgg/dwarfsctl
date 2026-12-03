@@ -2,6 +2,32 @@
 
 This file records release changes.
 
+## 1.0.0
+
+- Support measured creation previews in Flatpak document-portal folders while
+  preserving live-preview locking and abandoned-preview cleanup.
+
+- Add standalone Wayland Flatpak and AppImage downloads for DwarFS Utility,
+  with creation, browsing, search, integrity checks and extraction. Desktop
+  integration and mounting continue to require the native package.
+- Add a native KDE neon User Edition package for its Ubuntu 24.04 base.
+
+- Remove unmounted images from Dolphin Places before reporting completion,
+  recover stale app entries after tray restarts, and preserve personal bookmarks.
+- Fedora ARM64 packages are a preview pending native Plasma verification.
+- Search filenames across an unmounted image in DwarFS Utility, then reveal
+  or extract a selected result.
+- Give clearer recovery instructions for unavailable images, full extraction
+  destinations and systems without FUSE.
+- Make Dolphin open images through the mount opener on Debian and accept the
+  first mount while the tray is finishing its initial refresh.
+- Apply Dolphin copy permissions before replacing a destination so a
+  permission failure leaves the existing file intact.
+- Keep DwarFS Utility responsive while recent image history migrates or
+  another process holds the settings lock.
+- Add DwarFS Utility to the desktop application catalog and document the
+  CLI, settings and upstream image compatibility policy.
+
 ## 0.14.1
 
 - Updated the bundled DwarFS engine to 0.15.10, including fixes for extraction

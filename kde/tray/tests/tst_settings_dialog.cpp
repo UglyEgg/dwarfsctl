@@ -4,13 +4,13 @@
 #include <QAction>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
-#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QTimer>
+#include <KLocalizedString>
 #include <KMessageWidget>
 
 #include <QCheckBox>
@@ -41,6 +41,13 @@ root=Path(sys.argv[0]).parent
 args=sys.argv[1:]
 with (root/'calls').open('a') as calls: calls.write(json.dumps(args)+'\n')
 mode=(root/'mode').read_text()
+if (root/'hold-config').exists():
+    deadline=time.monotonic()+2
+    while not (root/'allow-config').exists():
+        if time.monotonic() >= deadline:
+            (root/'config-gate-expired').touch()
+            sys.exit(1)
+        time.sleep(.01)
 state=root/'state'
 config=json.loads(state.read_text()) if state.exists() else dict(ui=dict(open_after_mount=True,command_timeout_ms=300000,build_timeout_ms=0),creation=dict(default_mode='recommend',default_profile='default',recommendation_goal='balanced'))
 time.sleep(.15)
@@ -84,6 +91,8 @@ print(json.dumps(dict(ok=True,details=details)))
     };
     static QPushButton *saveButton(SettingsDialog &dialog) { return dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok); }
 private Q_SLOTS:
+    void initTestCase() { KLocalizedString::setApplicationDomain("dwarfsctl"); }
+
     void asyncPrerequisitesRecover_data()
     {
         QTest::addColumn<QByteArray>("failure");
@@ -97,10 +106,16 @@ private Q_SLOTS:
         Backend backend;
         QVERIFY(backend.prepare());
         backend.mode(failure);
-        QElapsedTimer elapsed;
-        elapsed.start();
+        QFile holdConfig(backend.path("hold-config"));
+        QVERIFY(holdConfig.open(QIODevice::WriteOnly));
+        holdConfig.close();
         SettingsDialog dialog;
-        QVERIFY(elapsed.elapsed() < 100);
+        // The reply is gated until construction returns. Synchronous I/O
+        // would leave an expiry marker before reaching this assertion.
+        QVERIFY(!QFile::exists(backend.path("config-gate-expired")));
+        QFile allowConfig(backend.path("allow-config"));
+        QVERIFY(allowConfig.open(QIODevice::WriteOnly));
+        allowConfig.close();
         QVERIFY(!saveButton(dialog)->isEnabled());
         int heartbeats=0;
         QTimer heartbeat;
@@ -113,6 +128,7 @@ private Q_SLOTS:
         QVERIFY(!saveButton(dialog)->isEnabled());
         QVERIFY(message->messageType()==KMessageWidget::Error);
         QVERIFY(heartbeats>=10);
+        QVERIFY(!QFile::exists(backend.path("config-gate-expired")));
         QCOMPARE(backend.writes(),0);
         backend.mode("normal");
         retry->trigger();

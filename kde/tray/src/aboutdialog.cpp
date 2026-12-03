@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "aboutdialog.h"
@@ -131,21 +131,23 @@ QTextBrowser *documentPage(const QString &markdown, QWidget *parent)
     return browser;
 }
 
-QToolButton *artLinkButton(const QString &resource,
-                           const QString &toolTip,
-                           const QString &accessibleName,
-                           QWidget *parent)
+QToolButton *artworkLinkButton(const QString &resourcePath,
+                              const QString &toolTip,
+                              const QString &accessibleName,
+                              QWidget *parent)
 {
     auto *button = new QToolButton(parent);
     button->setAutoRaise(true);
     button->setCursor(Qt::PointingHandCursor);
     button->setToolTip(toolTip);
     button->setAccessibleName(accessibleName);
-    button->setFixedSize(52, 52);
-    const QPixmap pixmap(resource);
-    if (!pixmap.isNull()) {
-        button->setIcon(QIcon(pixmap));
-        button->setIconSize(QSize(44, 44));
+    const QPixmap artwork(resourcePath);
+    if (artwork.isNull()) {
+        button->setText(accessibleName);
+    } else {
+        button->setFixedSize(52, 52);
+        button->setIcon(QIcon(artwork));
+        button->setIconSize(QSize(32, 32));
     }
     return button;
 }
@@ -193,11 +195,6 @@ AboutDialog::AboutDialog(QWidget *parent)
 
     auto *title = new QLabel(i18n("DwarFSctl"), aboutContent);
     QFont brandFont = title->font();
-    const int fontId = QFontDatabase::addApplicationFont(QStringLiteral(":/dwarfsctl/DellaRespira-Regular.ttf"));
-    const QStringList families = QFontDatabase::applicationFontFamilies(fontId);
-    if (!families.isEmpty()) {
-        brandFont.setFamily(families.first());
-    }
     brandFont.setPointSizeF(brandFont.pointSizeF() * 1.7);
     brandFont.setBold(true);
     title->setFont(brandFont);
@@ -210,23 +207,32 @@ AboutDialog::AboutDialog(QWidget *parent)
     auto *linkRow = new QHBoxLayout();
     linkRow->setContentsMargins(0, 4, 0, 0);
     linkRow->setSpacing(6);
-    auto *githubButton = artLinkButton(
-        QStringLiteral(":/dwarfsctl/github-icon.png"),
-        i18n("Open the DwarFSctl project on GitHub"),
-        i18n("GitHub project"),
-        aboutContent);
-    auto *licenseButton = artLinkButton(
+    const auto addLink = [this, linkRow, aboutContent](const QString &artwork, const QString &tooltip,
+                                                       const QString &accessibleName, const QUrl &url) {
+        auto *button = artworkLinkButton(artwork, tooltip, accessibleName, aboutContent);
+        linkRow->addWidget(button);
+        connect(button, &QToolButton::clicked, this, [url] { QDesktopServices::openUrl(url); });
+    };
+    addLink(QStringLiteral(":/dwarfsctl/homepage-icon.png"),
+            i18n("Visit the DwarFSctl homepage"),
+            i18n("Project homepage"),
+            QUrl(QStringLiteral("https://dwfs.entropy.quest/")));
+    addLink(QStringLiteral(":/dwarfsctl/repository-icon.png"),
+            i18n("Open the DwarFSctl project on GitHub"),
+            i18n("GitHub project"),
+            QUrl(QStringLiteral("https://github.com/UglyEgg/dwarfsctl")));
+    addLink(QStringLiteral(":/dwarfsctl/opendesktop-icon.png"),
+            i18n("Open the DwarFSctl listing on OpenDesktop"),
+            i18n("OpenDesktop listing"),
+            QUrl(QStringLiteral("https://www.opendesktop.org/p/2381869/")));
+    auto *licenseButton = artworkLinkButton(
         QStringLiteral(":/dwarfsctl/gplv3plus-icon.png"),
         i18n("View the GPLv3+ license"),
         i18n("GPLv3+ license"),
         aboutContent);
-    linkRow->addWidget(githubButton);
     linkRow->addWidget(licenseButton);
     linkRow->addStretch(1);
     identity->addLayout(linkRow);
-    QObject::connect(githubButton, &QToolButton::clicked, this, [] {
-        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/UglyEgg/dwarfsctl")));
-    });
     identity->addStretch(1);
     hero->addLayout(identity, 0, 1);
     hero->setColumnStretch(1, 1);
@@ -273,7 +279,7 @@ AboutDialog::AboutDialog(QWidget *parent)
         i18n("DwarFSctl is an independent project and is not affiliated with or endorsed by the DwarFS project. "
              "DwarFS was created by Marcus Holland-Moritz."),
         aboutContent));
-    auto *copyright = new QLabel(QStringLiteral("© 2026 Richard Majewski · Varanid Works"), aboutContent);
+    auto *copyright = new QLabel(QStringLiteral("© 2026 Richard Majewski"), aboutContent);
     copyright->setTextInteractionFlags(Qt::TextSelectableByMouse);
     root->addWidget(copyright);
     root->addStretch(1);
@@ -297,8 +303,12 @@ AboutDialog::AboutDialog(QWidget *parent)
     auto *projectLayout = new QVBoxLayout(projectBox);
     projectLayout->addWidget(creditRow(
         QStringLiteral("user-identity"),
-        i18n("Richard Majewski · Varanid Works"),
+        i18n("Richard Majewski"),
         i18n("Application design and development, KDE integration, packaging, and visual identity."),
+        projectBox));
+    projectLayout->addWidget(wrappedLabel(
+        i18n("Richard Majewski created the main About illustration with GPT‑5.5 Pro and ChatGPT Images 2.0. "
+             "The four About shortcut icons were created with image generation in OpenAI Codex."),
         projectBox));
     creditsLayout->addWidget(projectBox);
 
@@ -307,14 +317,18 @@ AboutDialog::AboutDialog(QWidget *parent)
     foundationLayout->addWidget(creditRow(
         QStringLiteral("folder-compress"),
         i18n("DwarFS"),
-        i18n("Created by <a href=\"https://github.com/mhx/dwarfs\">Marcus Holland-Moritz and contributors</a>. "
-             "DwarFSctl builds and ships checksum-pinned DwarFS 0.15.10 libraries."),
+        i18n("Created by <a href=\"%1\">Marcus Holland-Moritz and contributors</a>. "
+             "DwarFSctl builds and ships checksum-pinned DwarFS 0.15.10 libraries.",
+             QStringLiteral("https://github.com/mhx/dwarfs")),
         foundationBox));
     foundationLayout->addWidget(separator(foundationBox));
     foundationLayout->addWidget(creditRow(
-        QStringLiteral("kde"),
+        QStringLiteral("applications-system"),
         i18n("KDE and Qt"),
-        i18n("Qt 6, KDE Frameworks 6, Plasma, and Dolphin provide the native desktop platform."),
+        i18n("Thanks to the <a href=\"%1\">KDE community</a> for KDE Frameworks, Plasma, and Dolphin, "
+             "and to the <a href=\"%2\">Qt Project</a> for Qt.",
+             QStringLiteral("https://kde.org/"),
+             QStringLiteral("https://wiki.qt.io/Main")),
         foundationBox));
     creditsLayout->addWidget(foundationBox);
 

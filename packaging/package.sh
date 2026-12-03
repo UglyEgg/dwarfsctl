@@ -16,7 +16,7 @@ Name: dwarfs-dolphin
 Version: $version
 Release: 1%{?dist}
 Summary: Native DwarFS CLI and KDE integration
-License: GPL-3.0-or-later AND MIT AND BSL-1.0 AND Apache-2.0
+License: GPL-3.0-or-later AND MIT AND BSL-1.0 AND Apache-2.0 AND CC0-1.0
 URL: https://github.com/UglyEgg/dwarfsctl
 Provides: bundled(dwarfs) = 0.15.10
 Provides: dwarfsctl = $version
@@ -39,18 +39,19 @@ chown -R root:root %{buildroot}
 %config(noreplace) /etc/dwarfs-dolphin/config.toml
 /etc/xdg/autostart/dwarfsctl-tray.desktop
 %changelog
-* Sun Nov 15 2026 UglyEgg <uglyegg@users.noreply.github.com> - $version-1
-- Improve image creation cancellation and unify the KDE interface.
+* Thu Dec 03 2026 Richard Majewski <uglyegg@entropy.quest> - $version-1
+- Add image search and improve desktop lifecycle and file-operation reliability.
 * Sat Nov 14 2026 UglyEgg <uglyegg@users.noreply.github.com> - 0.13.0-1
 - First public release.
 SPEC
   rpmbuild -bb --define "_topdir $work" --define '_build_id_links none' --define 'debug_package %{nil}' "$work/SPECS/package.spec"
   find "$work/RPMS" -name '*.rpm' -exec cp '{}' "$out/" \;
 else
-  [[ "$ID" == debian || "$ID" == ubuntu ]] || { echo 'Supported: Fedora, Debian, Ubuntu' >&2; exit 2; }
+  [[ "$ID" == debian || "$ID" == ubuntu || "$ID" == neon ]] || { echo 'Supported: Fedora, Debian, Ubuntu, KDE neon' >&2; exit 2; }
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   cp -a "$stage" "$work/payload"
+  install -Dm644 "$(dirname "$0")/debian/copyright" "$work/payload/usr/share/doc/dwarfs-dolphin/copyright"
   mkdir -p "$work/debian" "$work/payload/DEBIAN"
   cat > "$work/debian/control" <<CTRL
 Source: dwarfs-dolphin
@@ -66,7 +67,8 @@ Description: Native DwarFS CLI and KDE integration
 CTRL
   binaries=()
   while IFS= read -r -d '' file; do
-    if [[ "$(head -c4 "$file")" == $'\177ELF' ]]; then binaries+=("-e$file"); fi
+    file_magic=$(od -An -tx1 -N4 "$file")
+    if [[ "$file_magic" == ' 7f 45 4c 46' ]]; then binaries+=("-e$file"); fi
   done < <(find "$work/payload/usr" -type f -print0)
   deps=$(cd "$work" && dpkg-shlibdeps -O "${binaries[@]}" | sed -n 's/^shlibs:Depends=//p')
   [[ -n "$deps" ]] || { echo 'No shared-library dependencies found' >&2; exit 1; }
@@ -93,3 +95,6 @@ fi
 
 bash "$(dirname "$0")/source-release.sh" "$out"
 cp "$stage/usr/share/dwarfsctl/sources/dwarfs-0.15.10.tar.xz" "$out/"
+if [[ -f "$stage/usr/share/dwarfsctl/sources/fmt-12.1.0.tar.gz" ]]; then
+  cp "$stage/usr/share/dwarfsctl/sources/fmt-12.1.0.tar.gz" "$out/"
+fi

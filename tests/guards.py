@@ -78,7 +78,7 @@ manager_entry.read('kde/manager/org.quest.entropy.dwarfsctl.Manager.desktop')
 manager_desktop = manager_entry['Desktop Entry']
 assert manager_desktop['Exec'] == 'dwarfsctl-manager %F'
 assert manager_desktop['Icon'] == 'dwarfsctl'
-assert type_node.attrib['type'] in manager_desktop['MimeType'].split(';')
+assert 'MimeType' not in manager_desktop, 'manager competes with the DwarFS default opener'
 assert entry['Desktop Entry']['Exec'] == 'dwarfsctl-open %f', 'manager replaced the default mount handler'
 for shared_source in ['builddialog.cpp', 'integritycheckdialog.cpp',
                       'checksumdialog.cpp', 'settingsdialog.cpp',
@@ -139,12 +139,16 @@ about = Path('kde/tray/src/aboutdialog.cpp').read_text()
 about_qrc = Path('kde/tray/tray.qrc').read_text()
 assert 'dwarfsctl-divider' not in about and 'dwarfsctl-divider' not in about_qrc
 assert not Path('kde/tray/resources/about/dwarfsctl-divider.png').exists()
-for icon in ['github-icon.png', 'gplv3plus-icon.png']:
-    assert icon in about and icon in about_qrc
-    assert Path('kde/tray/resources/about', icon).is_file()
+assert 'dwarfsctl_about.png' in about and 'dwarfsctl_about.png' in about_qrc
+for resource in ['homepage-icon.png', 'repository-icon.png', 'opendesktop-icon.png', 'gplv3plus-icon.png']:
+    assert f':/dwarfsctl/{resource}' in about and f'alias="{resource}"' in about_qrc
+    assert Path('kde/tray/resources/about', resource).is_file()
+assert 'DellaRespira-Regular.ttf' not in about and 'DellaRespira-Regular.ttf' not in about_qrc
+assert not Path('kde/tray/resources/about/DellaRespira-Regular.ttf').exists()
+assert 'QPixmap artwork(resourcePath)' in about and 'button->setText(accessibleName)' in about
 assert 'setAccessibleName' in about
+assert 'https://github.com/UglyEgg/dwarfsctl' in about
 assert 'setCurrentPage(licenseItem)' in about
-assert 'setFixedSize(52, 52)' in about and 'setIconSize(QSize(44, 44))' in about
 print('About artwork and link controls contract passed')
 
 # Keep the deliberately small artwork set accountable. Adding an icon requires
@@ -156,7 +160,9 @@ icon_assets = {
 expected_icon_assets = {
     'kde/mime/icons/dwarfsctlimage.svg',
     'kde/tray/resources/about/dwarfsctl_about.png',
-    'kde/tray/resources/about/github-icon.png',
+    'kde/tray/resources/about/repository-icon.png',
+    'kde/tray/resources/about/homepage-icon.png',
+    'kde/tray/resources/about/opendesktop-icon.png',
     'kde/tray/resources/about/gplv3plus-icon.png',
     'kde/tray/resources/dwarfsctl-app.svg',
     'kde/tray/resources/dwarfsctl-volume.svg',
@@ -184,7 +190,7 @@ assert 'Create or Edit Profiles…' in settings
 for everyday_control in ['Optimize for:', 'Balanced (recommended)', 'Advanced User',
                           'Diagnostics', 'settingsAdvancedUserToggle']:
     assert everyday_control in settings
-assert settings.count('tr("Advanced User")') == 1
+assert settings.count('i18n("Advanced User")') == 1
 assert 'advancedCreationToggle' not in settings
 assert 'write_sidecar' not in settings and '.meta.json' not in settings
 operations = Path('cpp/cli/operations.cpp').read_text()

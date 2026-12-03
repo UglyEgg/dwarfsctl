@@ -1,19 +1,18 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
-
 #pragma once
-
+#include <QByteArray>
+#include <QList>
 #include <QString>
-
 namespace dwarfsctl_tray {
-
-// Keep Dolphin's visible sidebar entry aligned with the tray-owned mount
-// registry. This works for every mount path, including CLI and MIME launches.
+struct ImagePlace {
+    QString image;
+    QString mountpoint;
+    QString icon;
+};
 QString placesIconForImage(const QString &imagePath);
-void syncPlacesEntry(bool add, const QString &imagePath, const QString &mountpoint,
-                     const QString &icon = QStringLiteral("dwarfsctl-volume"));
-
-// Compatibility helper for cleanup call sites that only know the mountpoint.
-void removePlacesEntryForMountpoint(const QString &mountpoint);
-
-} // namespace dwarfsctl_tray
+// GUI-thread bookmark transactions. Known image identities permit narrowly
+// matching legacy entries; unrelated or user-customized bookmarks are retained.
+bool reconcilePlacesEntries(const QList<ImagePlace> &mounted, const QList<ImagePlace> &known);
+QByteArray finishPlacesUnmount(const QByteArray &result);
+}

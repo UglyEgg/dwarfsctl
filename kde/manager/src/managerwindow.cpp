@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "managerwindow.h"
@@ -32,6 +32,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QEventLoop>
 #include <QFileSystemWatcher>
 #include <QFormLayout>
 #include <QFrame>
@@ -58,9 +59,13 @@
 #include <QTabWidget>
 #include <QToolBar>
 #include <QToolButton>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+
+#include <memory>
+#include <utility>
 
 #include <KJobWidgets>
 #include <KLocalizedString>
@@ -74,12 +79,12 @@ constexpr auto kPathRole = Qt::UserRole + 1;
 constexpr auto kMountedRole = Qt::UserRole + 2;
 constexpr auto kMountpointRole = Qt::UserRole + 3;
 
-QSettings managerSettings()
+QString managerSettingsPath()
 {
     const QString root = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
     const QString directory = QDir(root).filePath(QStringLiteral("dwarfsctl"));
     QDir().mkpath(directory);
-    return QSettings(QDir(directory).filePath(QStringLiteral("manager.ini")), QSettings::IniFormat);
+    return QDir(directory).filePath(QStringLiteral("manager.ini"));
 }
 
 QString canonicalPath(const QString &path)
@@ -119,8 +124,10 @@ QLabel *valueLabel(QWidget *parent)
 
 } // namespace
 
-DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent)
+DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent, Mode mode)
     : QMainWindow(parent)
+    , m_standalone(mode == Mode::Standalone)
+    , m_usesFilePortal(m_standalone && QFileInfo::exists(QStringLiteral("/.flatpak-info")))
 {
     m_statusRetry = new dwarfsplugin::BackendReadRetry(this);
     m_usageRetry = new dwarfsplugin::BackendReadRetry(this);
@@ -161,6 +168,8 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent)
     m_checksumAction = new QAction(QIcon::fromTheme(QStringLiteral("document-encrypt")), i18n("Checksums…"), this);
     m_checksumAction->setObjectName(QStringLiteral("checksumAction"));
     connect(m_checksumAction, &QAction::triggered, this, &DwarfsManagerWindow::checksums);
+    // The checksum dialog requires access to siblings of the selected file.
+    m_checksumAction->setVisible(!m_usesFilePortal);
 
     m_forgetAction = new QAction(QIcon::fromTheme(QStringLiteral("list-remove")), i18n("Remove from Recent Images"), this);
     m_forgetAction->setObjectName(QStringLiteral("forgetImageAction"));
@@ -185,7 +194,22 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent)
 
     auto *aboutAction = new QAction(QIcon::fromTheme(QStringLiteral("help-about")), i18n("About DwarFSctl"), this);
     aboutAction->setObjectName(QStringLiteral("aboutAction"));
-    connect(aboutAction, &QAction::triggered, this, [] { dwarfsplugin::showTrayAbout(); });
+    connect(aboutAction, &QAction::triggered, this, [this] {
+        if (m_standalone) {
+            QMessageBox::about(this, i18n("About DwarFS Utility"),
+                i18n("DwarFS Utility %1\n\nCreate, browse, verify, and extract DwarFS images.\n"
+                     "Distributed under the GNU General Public License, version 3 or later.",
+                     QCoreApplication::applicationVersion()));
+        } else {
+            dwarfsplugin::showTrayAbout();
+        }
+    });
+    if (m_standalone) {
+        for (auto *action : {m_mountAction, m_browseAction, m_showSourceAction, settingsAction})
+            action->setVisible(false);
+        m_forgetAction->setToolTip(i18n("Remove the list entry without deleting the image."));
+        m_clearRecentAction->setToolTip(i18n("Clear recent history. Open images stay in the list."));
+    }
 
     auto *fileMenu = menuBar()->addMenu(i18n("File"));
     fileMenu->addAction(createAction);
@@ -198,6 +222,14 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent)
     auto *imageMenu = menuBar()->addMenu(i18n("Image"));
     imageMenu->addAction(m_mountAction);
     imageMenu->addAction(m_browseAction);
+    m_findAction = imageMenu->addAction(QIcon::fromTheme(QStringLiteral("edit-find")), i18n("Find in Image…"));
+    m_findAction->setObjectName(QStringLiteral("findInImageAction"));
+    m_findAction->setShortcut(QKeySequence::Find);
+    connect(m_findAction, &QAction::triggered, this, [this] {
+        m_imageViews->setCurrentWidget(m_fileBrowser);
+        loadFileBrowser();
+        m_fileBrowser->showFind();
+    });
     imageMenu->addAction(m_extractAction);
     imageMenu->addAction(m_extractSelectedAction);
     imageMenu->addSeparator();
@@ -208,8 +240,10 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent)
     imageMenu->addAction(m_locateAction);
     imageMenu->addAction(m_forgetAction);
     imageMenu->addAction(m_clearRecentAction);
-    auto *settingsMenu = menuBar()->addMenu(i18n("Settings"));
-    settingsMenu->addAction(settingsAction);
+    if (!m_standalone) {
+        auto *settingsMenu = menuBar()->addMenu(i18n("Settings"));
+        settingsMenu->addAction(settingsAction);
+    }
     auto *helpMenu = menuBar()->addMenu(i18n("Help"));
     helpMenu->addAction(aboutAction);
 
@@ -235,7 +269,7 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent)
     settingsButton->setDefaultAction(settingsAction);
     settingsButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     settingsButton->setAutoRaise(true);
-    toolbar->addWidget(settingsButton);
+    toolbar->addWidget(settingsButton)->setVisible(!m_standalone);
     auto *aboutButton = new QToolButton(toolbar);
     aboutButton->setObjectName(QStringLiteral("aboutButton"));
     aboutButton->setDefaultAction(aboutAction);
@@ -335,6 +369,7 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent)
     m_state->setAlignment(Qt::AlignCenter);
     stateLayout->addWidget(m_state);
     header->addWidget(stateBox);
+    stateBox->setVisible(!m_standalone);
     detailsLayout->addLayout(header);
 
     m_mountFrame = new QFrame(details);
@@ -431,7 +466,8 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent)
     m_fileBrowser->setExtractAction(m_extractSelectedAction);
     m_imageViews->addTab(m_fileBrowser, QIcon::fromTheme(QStringLiteral("view-list-details")), i18n("Files"));
     connect(m_fileBrowser, &ImageBrowserWidget::selectionChanged, this, &DwarfsManagerWindow::updateActions);
-    connect(m_fileBrowser, &ImageBrowserWidget::fileActivated, this, &DwarfsManagerWindow::openImageFile);
+    if (!m_standalone)
+        connect(m_fileBrowser, &ImageBrowserWidget::fileActivated, this, &DwarfsManagerWindow::openImageFile);
 
     auto *contentsPage = new QWidget(m_imageViews);
     auto *contentsLayout = new QVBoxLayout(contentsPage);
@@ -440,7 +476,7 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent)
     contentsLayout->addWidget(m_contentRings, 1);
     m_imageViews->addTab(contentsPage, QIcon::fromTheme(QStringLiteral("folder")), i18n("Size Map"));
     {
-        QSettings settings = managerSettings();
+        QSettings settings(managerSettingsPath(), QSettings::IniFormat);
         const QString selectedView = settings.value(QStringLiteral("view/selected")).toString();
         const int previous = settings.value(QStringLiteral("view/current"), 0).toInt();
         const int index = selectedView == QLatin1String("files") ? 1
@@ -448,8 +484,9 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent)
         m_imageViews->setCurrentIndex(index);
     }
     connect(m_imageViews, &QTabWidget::currentChanged, this, [this](int index) {
-        QSettings settings = managerSettings();
-        settings.setValue(QStringLiteral("view/selected"), index == 1 ? QStringLiteral("files") : index == 2 ? QStringLiteral("size-map") : QStringLiteral("overview"));
+        m_pendingView = index == 1 ? QStringLiteral("files")
+            : index == 2 ? QStringLiteral("size-map") : QStringLiteral("overview");
+        startPendingHistoryWork();
         loadFileBrowser();
         updateActions();
     });
@@ -493,16 +530,16 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent)
     statusBar()->showMessage(i18n("Ready"));
     connect(m_images, &QListWidget::itemSelectionChanged, this, &DwarfsManagerWindow::selectionChanged);
 
-    auto *mounts = dwarfsplugin::MountsCache::instance();
-    connect(mounts, &dwarfsplugin::MountsCache::mountsChanged, this, &DwarfsManagerWindow::refreshImages);
-    mounts->ensureStarted();
+    if (!m_standalone) {
+        auto *mounts = dwarfsplugin::MountsCache::instance();
+        connect(mounts, &dwarfsplugin::MountsCache::mountsChanged, this, &DwarfsManagerWindow::refreshImages);
+        mounts->ensureStarted();
+    }
     refreshImages();
     auto *historyWatch = new QFileSystemWatcher(this);
     historyWatch->addPath(QFileInfo(dwarfsctl_kde::imageHistoryPath()).absolutePath());
-    connect(historyWatch, &QFileSystemWatcher::directoryChanged, this, [this] {
-        if (dwarfsctl_kde::recentImages() != m_lastHistory) refreshImages();
-    });
-    updateActions();
+    connect(historyWatch, &QFileSystemWatcher::directoryChanged, this, &DwarfsManagerWindow::requestHistoryRefresh);
+    requestHistoryRefresh();
 }
 
 void DwarfsManagerWindow::openImages(const QStringList &paths)
@@ -527,9 +564,11 @@ void DwarfsManagerWindow::addImage(const QString &path, bool select)
 {
     const QFileInfo info(path);
     const QString canonical = dwarfsctl_kde::canonicalImagePath(path);
-    const bool remembered = rememberedImages().contains(canonical);
+    const bool remembered = m_lastHistory.contains(canonical);
+    if (select && !m_historyReady) m_pendingHistorySelection.clear();
     if ((!info.isFile() || !info.fileName().endsWith(QStringLiteral(".dwarfs"), Qt::CaseInsensitive)) && !remembered) {
-        statusBar()->showMessage(i18n("%1 is not an accessible DwarFS image.", QDir::toNativeSeparators(path)), 6000);
+        if (select && !m_historyReady && !info.isFile()) m_pendingHistorySelection = path;
+        else statusBar()->showMessage(i18n("%1 is not an accessible DwarFS image.", QDir::toNativeSeparators(path)), 6000);
         return;
     }
     m_sessionImages.removeAll(canonical);
@@ -548,24 +587,93 @@ void DwarfsManagerWindow::addImage(const QString &path, bool select)
 
 void DwarfsManagerWindow::rememberImage(const QString &path)
 {
-    if (!dwarfsctl_kde::rememberImage(path))
-        statusBar()->showMessage(i18n("Recent images could not be saved."), 5000);
+    m_pendingRemember.removeAll(path);
+    m_pendingRemember.prepend(path);
+    if (m_pendingRemember.size() > 9) m_pendingRemember.removeLast();
+    startPendingHistoryWork();
 }
 
-QStringList DwarfsManagerWindow::rememberedImages() const
+void DwarfsManagerWindow::requestHistoryRefresh()
 {
-    return dwarfsctl_kde::recentImages();
+    m_historyRefreshPending = true;
+    startPendingHistoryWork();
+}
+
+void DwarfsManagerWindow::startPendingHistoryWork()
+{
+    if (m_historyBusy) return;
+    if (!m_pendingRemember.isEmpty()) {
+        auto paths = std::exchange(m_pendingRemember, QStringList{});
+        runHistoryWork([paths = std::move(paths)] { return dwarfsctl_kde::rememberImages(paths); },
+                       [this](bool ok) {
+            if (!ok) statusBar()->showMessage(i18n("Recent images could not be saved."), 5000);
+        });
+    } else if (!m_pendingView.isEmpty()) {
+        const auto view = std::exchange(m_pendingView, QString{});
+        runHistoryWork([path = managerSettingsPath(), view] {
+            using namespace dwarfsctl_kde::image_history_detail;
+            QElapsedTimer waiting;
+            waiting.start();
+            QLockFile lock(path + QStringLiteral(".lock"));
+            if (!acquireSettingsLock(lock, waiting)) return false;
+            FreshSettings settings(path, true);
+            if (!settings.get()) return false;
+            SettingsValues values(*settings.get());
+            values.setValue(QStringLiteral("view/selected"), view);
+            return settings.write(values);
+        }, [this](bool ok) {
+            if (!ok) statusBar()->showMessage(i18n("The selected view could not be saved."), 5000);
+        });
+    } else if (std::exchange(m_historyRefreshPending, false)) {
+        runHistoryWork();
+    }
+}
+
+void DwarfsManagerWindow::runHistoryWork(std::function<bool()> change,
+                                       std::function<void(bool)> completed)
+{
+    Q_ASSERT(!m_historyBusy);
+    m_historyBusy = true;
+    struct Result {
+        bool ok = false;
+        QStringList recent;
+    };
+    auto result = std::make_shared<Result>();
+    // Keep the application event loop alive long enough to finish pending
+    // history and preference changes if the user closes the window.
+    const auto keepRunning = std::make_shared<QEventLoopLocker>();
+    const bool migrate = !m_historyReady;
+    auto *worker = QThread::create([change = std::move(change), migrate, result] {
+        if (change) result->ok = change();
+        result->recent = migrate ? dwarfsctl_kde::recentImages() : dwarfsctl_kde::readRecentImages();
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    connect(worker, &QThread::finished, this, [this, result, keepRunning, completed = std::move(completed)] {
+        m_historyBusy = false;
+        const bool changed = m_lastHistory != result->recent;
+        m_lastHistory = std::move(result->recent);
+        m_historyReady = true;
+        if (completed) completed(result->ok);
+        if (changed) refreshImages();
+        else updateActions();
+        const auto requested = std::exchange(m_pendingHistorySelection, QString{});
+        if (!requested.isEmpty()) addImage(requested);
+        startPendingHistoryWork();
+    });
+    worker->start();
+    updateActions();
 }
 
 void DwarfsManagerWindow::refreshImages()
 {
     const QString selected = currentImage();
-    const auto rawMounts = dwarfsplugin::MountsCache::instance()->mounts();
     QMap<QString, QString> mounts;
-    for (auto it = rawMounts.cbegin(); it != rawMounts.cend(); ++it)
-        mounts.insert(dwarfsctl_kde::canonicalImagePath(it.key()), it.value());
-    const QStringList recent = rememberedImages();
-    m_lastHistory = recent;
+    if (!m_standalone) {
+        const auto rawMounts = dwarfsplugin::MountsCache::instance()->mounts();
+        for (auto it = rawMounts.cbegin(); it != rawMounts.cend(); ++it)
+            mounts.insert(dwarfsctl_kde::canonicalImagePath(it.key()), it.value());
+    }
+    const QStringList recent = m_lastHistory;
     QStringList all = mounts.keys();
     all.append(m_sessionImages);
     all.append(recent);
@@ -635,27 +743,29 @@ void DwarfsManagerWindow::refreshImages()
 void DwarfsManagerWindow::forgetCurrentImage()
 {
     const QString path = currentImage();
-    if (path.isEmpty() || m_operationBusy) return;
-    if (!dwarfsctl_kde::forgetImage(path)) {
-        statusBar()->showMessage(i18n("The image could not be removed from recent history."), 5000);
-        return;
-    }
+    if (path.isEmpty() || m_operationBusy || m_historyBusy) return;
     const bool mounted = m_currentStatus.mounted;
-    m_sessionImages.removeAll(path);
-    refreshImages();
-    statusBar()->showMessage(mounted ? i18n("Removed from recent images. The volume remains mounted.")
-        : i18n("Removed from the list. The image file is unchanged."), 5000);
+    runHistoryWork([path] { return dwarfsctl_kde::forgetImage(path); }, [this, path, mounted](bool ok) {
+        if (!ok) {
+            statusBar()->showMessage(i18n("The image could not be removed from recent history."), 5000);
+            return;
+        }
+        if (!m_pendingRemember.contains(path)) m_sessionImages.removeAll(path);
+        refreshImages();
+        statusBar()->showMessage(mounted ? i18n("Removed from recent images. The volume remains mounted.")
+            : i18n("Removed from the list. The image file is unchanged."), 5000);
+    });
 }
 
 void DwarfsManagerWindow::clearRecentImages()
 {
-    if (m_operationBusy) return;
-    if (!dwarfsctl_kde::clearRecentImages()) {
-        statusBar()->showMessage(i18n("Recent history could not be cleared."), 5000);
-        return;
-    }
-    refreshImages();
-    statusBar()->showMessage(i18n("Recent history cleared. Open images and mounted volumes stay in the list."), 5000);
+    if (m_operationBusy || m_historyBusy) return;
+    runHistoryWork(dwarfsctl_kde::clearRecentImages, [this](bool ok) {
+        statusBar()->showMessage(ok
+            ? (m_standalone ? i18n("Recent history cleared. Open images stay in the list.")
+                            : i18n("Recent history cleared. Open images and mounted volumes stay in the list."))
+            : i18n("Recent history could not be cleared."), 5000);
+    });
 }
 
 void DwarfsManagerWindow::locateImage()
@@ -681,11 +791,19 @@ void DwarfsManagerWindow::locateImage()
     if (dwarfsctl_kde::fileIdentity(replacement) != replacementIdentity) {
         statusBar()->showMessage(i18n("The selected image changed. Choose its location again."), 5000); return;
     }
-    if (!dwarfsctl_kde::replaceRecentImage(oldPath, replacement)) {
-        statusBar()->showMessage(i18n("The image location could not be saved."), 5000); return;
+    if (m_historyBusy) {
+        statusBar()->showMessage(i18n("Recent images are being updated. Try locating the image again."), 5000);
+        return;
     }
-    m_sessionImages.removeAll(oldPath);
-    addImage(replacement);
+    runHistoryWork([oldPath, replacement] { return dwarfsctl_kde::replaceRecentImage(oldPath, replacement); },
+                   [this, oldPath, replacement](bool ok) {
+        if (!ok) {
+            statusBar()->showMessage(i18n("The image location could not be saved."), 5000);
+            return;
+        }
+        m_sessionImages.removeAll(oldPath);
+        addImage(replacement, currentImage() == oldPath);
+    });
 }
 
 void DwarfsManagerWindow::showImageInFolder()
@@ -887,7 +1005,13 @@ void DwarfsManagerWindow::loadUsage(const QString &path)
             m_usageJob = nullptr;
             m_usagePath.clear();
             m_usageIdentity.clear();
-            if (!usageJob || currentImage() != path || usageIdentity(path) != identity) return;
+            if (!usageJob || currentImage() != path) return;
+            if (usageIdentity(path) != identity) {
+                m_usageRetry->cancel();
+                m_currentEnvelope = {};
+                showInlineError(i18n("The image changed while reading its contents. Retry to open the updated image."));
+                return;
+            }
             const auto envelope = usageJob->envelope();
             if (usageJob->error() != 0) {
                 if (m_usageRetry->schedule(envelope, [this, path] { if (currentImage() == path) loadUsage(path); })) return;
@@ -907,6 +1031,10 @@ void DwarfsManagerWindow::showStatus(const QString &path,
                                      const dwarfsplugin::StatusDetails &details)
 {
     m_currentStatus = details;
+    if (m_standalone) {
+        m_currentStatus.mounted = false;
+        m_currentStatus.mountpoint.clear();
+    }
     m_currentEnvelope = envelope;
     m_error->setMessageType(KMessageWidget::Error);
     m_error->hide();
@@ -933,14 +1061,14 @@ void DwarfsManagerWindow::showStatus(const QString &path,
         ? i18n("Unavailable")
         : (created.isValid() ? locale.toString(created.toLocalTime(), QLocale::LongFormat) : details.created_on));
     m_createdBy->setText(details.created_by.isEmpty() ? i18n("Unavailable") : details.created_by);
-    const bool haveMountpoint = details.mounted && !details.mountpoint.isEmpty();
+    const bool haveMountpoint = m_currentStatus.mounted && !details.mountpoint.isEmpty();
     m_mountpoint->setFullText(haveMountpoint ? QDir::toNativeSeparators(details.mountpoint) : QString());
     m_mountFrame->setVisible(haveMountpoint);
     m_state->setText(details.mounted ? i18n("Mounted") : i18n("Not Mounted"));
     m_stateIcon->setPixmap(QIcon::fromTheme(details.mounted ? QStringLiteral("dwarfsctl-volume")
                                                            : QStringLiteral("dwarfsctlimage")).pixmap(22, 22));
     if (m_operationBusy) statusBar()->showMessage(m_operationMessage);
-    else statusBar()->showMessage(details.mounted ? i18n("Image is mounted") : i18n("Image is ready"), 4000);
+    else statusBar()->showMessage(m_currentStatus.mounted ? i18n("Image is mounted") : i18n("Image is ready"), 4000);
     updateActions();
     loadFileBrowser();
     loadUsage(path);
@@ -976,6 +1104,9 @@ void DwarfsManagerWindow::setBusy(bool busy, const QString &message)
     if (busy) {
         m_progress->setRange(0, 0);
         if (!message.isEmpty()) statusBar()->showMessage(message);
+    } else if (!m_operationBusy && !m_operationMessage.isEmpty()
+               && statusBar()->currentMessage() == m_operationMessage) {
+        statusBar()->clearMessage();
     }
     updateActions();
 }
@@ -990,24 +1121,27 @@ void DwarfsManagerWindow::updateActions()
     const bool ready = haveImage && source && m_currentEnvelope.ok;
     const bool mounted = haveImage && m_currentStatus.mounted && !m_currentStatus.mountpoint.isEmpty();
     if (auto *create = findChild<QAction *>(QStringLiteral("createImageAction"))) create->setEnabled(idle);
-    m_mountAction->setEnabled(idle && (mounted || ready));
+    m_mountAction->setEnabled(!m_standalone && idle && (mounted || ready));
     m_mountAction->setText(mounted ? i18n("Unmount") : i18n("Mount"));
     m_mountAction->setIcon(QIcon::fromTheme(mounted ? QStringLiteral("media-eject") : QStringLiteral("media-mount")));
-    m_browseAction->setEnabled(idle && (mounted || ready));
+    m_browseAction->setEnabled(!m_standalone && idle && (mounted || ready));
     m_browseAction->setText(mounted ? i18n("Open Mounted Folder") : i18n("Browse Image in Dolphin"));
     m_extractAction->setEnabled(idle && ready);
     m_fileBrowser->setEnabled(idle && ready);
+    m_findAction->setEnabled(idle && ready);
     m_extractSelectedAction->setEnabled(idle && ready && m_imageViews->currentIndex() == 1
         && m_fileBrowser->imagePath() == image && m_fileBrowser->isReady() && !m_fileBrowser->selectedPaths().isEmpty());
     m_verifyAction->setEnabled(idle && source);
-    m_checksumAction->setEnabled(idle && source);
-    m_locateAction->setEnabled(idle && haveImage && !source && !mounted);
-    m_showSourceAction->setEnabled(idle && haveImage && info.isFile());
-    const QStringList recent = rememberedImages();
-    m_forgetAction->setEnabled(!m_operationBusy && haveImage && (recent.contains(image) || m_sessionImages.contains(image)));
+    m_checksumAction->setEnabled(!m_usesFilePortal && idle && source);
+    m_locateAction->setEnabled(idle && !m_historyBusy && haveImage && !source && !mounted);
+    m_showSourceAction->setEnabled(!m_standalone && idle && haveImage && info.isFile());
+    const auto &recent = m_lastHistory;
+    m_forgetAction->setEnabled(!m_operationBusy && !m_historyBusy && haveImage && (recent.contains(image) || m_sessionImages.contains(image)));
     m_forgetAction->setText(mounted ? i18n("Remove from Recent Images") : i18n("Remove from List"));
-    m_clearRecentAction->setEnabled(!m_operationBusy && !recent.isEmpty());
+    m_clearRecentAction->setEnabled(!m_operationBusy && !m_historyBusy && !recent.isEmpty());
     if (m_primaryButton) {
+        m_primaryButton->setVisible(!m_standalone || m_locateAction->isEnabled());
+        m_browseButton->setVisible(!m_standalone);
         m_primaryButton->setEnabled(m_mountAction->isEnabled() || m_locateAction->isEnabled());
         m_primaryButton->setText(m_locateAction->isEnabled() ? i18n("Locate Image…") : m_mountAction->text());
         m_primaryButton->setIcon(QIcon::fromTheme(m_locateAction->isEnabled() ? QStringLiteral("document-open")
@@ -1144,9 +1278,13 @@ void DwarfsManagerWindow::startExtraction(const QStringList &paths)
         paths.isEmpty() ? i18n("Choose a Folder for the Extracted Image")
                         : i18n("Choose a Folder for the Selected Items"), imageInfo.absolutePath());
     if (parent.isEmpty()) return;
-    if (currentImage() != image || !imageIdentity
-        || dwarfsctl_kde::fileIdentity(image) != imageIdentity
-        || (!paths.isEmpty() && !m_fileBrowser->isReady())) {
+    if (currentImage() != image) return;
+    const auto currentIdentity = dwarfsctl_kde::fileIdentity(image);
+    if (!currentIdentity) {
+        selectionChanged();
+        return;
+    }
+    if (currentIdentity != imageIdentity || (!paths.isEmpty() && !m_fileBrowser->isReady())) {
         m_error->setText(i18n("The image changed while choosing a destination. Select the items again."));
         m_error->show();
         loadStatus(currentImage());
@@ -1224,7 +1362,11 @@ void DwarfsManagerWindow::createImage()
     if (m_busy || m_operationBusy) return;
     const QString source = QFileDialog::getExistingDirectory(this, i18n("Choose a Folder to Turn Into a DwarFS Image"));
     if (source.isEmpty()) return;
-    const auto options = dwarfsplugin::promptBuildOptions(this, source);
+    using dwarfsplugin::BuildDialogMode;
+    const auto mode = m_standalone
+        ? (m_usesFilePortal ? BuildDialogMode::Portal : BuildDialogMode::Standalone)
+        : BuildDialogMode::Integrated;
+    const auto options = dwarfsplugin::promptBuildOptions(this, source, mode);
     if (!options.accepted) return;
     QStringList arguments{QStringLiteral("build"), QStringLiteral("--output"), options.outputPath};
     for (const QString &argument : options.profileArgs) {

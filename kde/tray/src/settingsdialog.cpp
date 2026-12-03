@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "settingsdialog.h"
@@ -6,6 +6,8 @@
 #include "backendquery.h"
 #include "profileeditordialog.h"
 #include "traysettings.h"
+
+#include <KLocalizedString>
 
 #include <KMessageWidget>
 #include <KPageWidgetItem>
@@ -48,13 +50,13 @@ QWidget* pageWithForm(const QString& description, QFormLayout** formOut, QWidget
 QString profileLabel(const QString& name)
 {
     if (name == QStringLiteral("@balanced"))
-        return SettingsDialog::tr("Balanced (built in)");
+        return i18n("Balanced (built in)");
     if (name == QStringLiteral("@fast"))
-        return SettingsDialog::tr("Faster creation (built in)");
+        return i18n("Faster creation (built in)");
     if (name == QStringLiteral("@max"))
-        return SettingsDialog::tr("Smaller image (built in)");
+        return i18n("Smaller image (built in)");
     if (name == QStringLiteral("@git"))
-        return SettingsDialog::tr("Git repositories (built in)");
+        return i18n("Git repositories (built in)");
     return name;
 }
 
@@ -63,7 +65,7 @@ QString profileLabel(const QString& name)
 SettingsDialog::SettingsDialog(QWidget* parent)
     : KPageDialog(parent)
 {
-    setWindowTitle(tr("DwarFSctl Settings"));
+    setWindowTitle(i18n("DwarFSctl Settings"));
     setFaceType(KPageDialog::List);
     setStandardButtons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     setMinimumSize(660, 480);
@@ -78,7 +80,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     m_message->setTextFormat(Qt::PlainText);
     m_message->setWordWrap(true);
     m_message->setObjectName(QStringLiteral("settingsStatus"));
-    m_retry = new QAction(tr("Reload settings"), m_message);
+    m_retry = new QAction(i18n("Reload settings"), m_message);
     m_retry->setObjectName(QStringLiteral("settingsRetryAction"));
     m_message->addAction(m_retry);
     connect(m_retry, &QAction::triggered, this, [this] { loadSettings(m_ready); });
@@ -90,40 +92,40 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     auto* advancedRowLayout = new QHBoxLayout(advancedRow);
     advancedRowLayout->setContentsMargins(0, 0, 0, 0);
     advancedRowLayout->addStretch(1);
-    m_advancedUser = new QCheckBox(tr("Advanced User"), advancedRow);
+    m_advancedUser = new QCheckBox(i18n("Advanced User"), advancedRow);
     m_advancedUser->setObjectName(QStringLiteral("settingsAdvancedUserToggle"));
-    m_advancedUser->setToolTip(tr("Show custom profiles, diagnostic controls, and exact DwarFS settings."));
+    m_advancedUser->setToolTip(i18n("Show custom profiles, diagnostic controls, and exact DwarFS settings."));
     advancedRowLayout->addWidget(m_advancedUser);
     settingsHeaderLayout->addWidget(advancedRow);
     layout()->setMenuBar(settingsHeader);
 
     QFormLayout* generalForm = nullptr;
     auto* general = pageWithForm(
-        tr("Choose how mounted images behave and how much history the tray keeps."),
+        i18n("Choose how mounted images behave and how much history the tray keeps."),
         &generalForm,
         this);
-    m_openAfterMount = new QCheckBox(tr("Open the volume in Dolphin after mounting"), general);
+    m_openAfterMount = new QCheckBox(i18n("Open the volume in Dolphin after mounting"), general);
     generalForm->addRow(QString(), m_openAfterMount);
     m_recentLimit = new QSpinBox(general);
     m_recentLimit->setRange(0, 9);
-    m_recentLimit->setSpecialValueText(tr("Off"));
-    m_recentLimit->setSuffix(tr(" images"));
-    generalForm->addRow(tr("Recent images:"), m_recentLimit);
-    auto* generalItem = addPage(general, tr("General"));
+    m_recentLimit->setSpecialValueText(i18n("Off"));
+    m_recentLimit->setSuffix(i18n(" images"));
+    generalForm->addRow(i18n("Recent images:"), m_recentLimit);
+    auto* generalItem = addPage(general, i18n("General"));
     generalItem->setIcon(QIcon::fromTheme(QStringLiteral("preferences-system")));
 
     QFormLayout* creationForm = nullptr;
     auto* creation = pageWithForm(
-        tr("Choose the result you want. DwarFSctl examines each selected folder and chooses the technical settings automatically."),
+        i18n("Choose the result you want. DwarFSctl examines each selected folder and chooses the technical settings automatically."),
         &creationForm,
         this);
     m_recommendationGoal = new QComboBox(creation);
     m_recommendationGoal->setObjectName(QStringLiteral("creationPriority"));
-    m_recommendationGoal->addItem(tr("Balanced (recommended)"), QStringLiteral("balanced"));
-    m_recommendationGoal->addItem(tr("Smallest image"), QStringLiteral("smallest"));
-    m_recommendationGoal->addItem(tr("Faster browsing"), QStringLiteral("fastest-browse"));
-    m_recommendationGoal->addItem(tr("Fastest creation"), QStringLiteral("fast-build"));
-    creationForm->addRow(tr("Optimize for:"), m_recommendationGoal);
+    m_recommendationGoal->addItem(i18n("Balanced (recommended)"), QStringLiteral("balanced"));
+    m_recommendationGoal->addItem(i18n("Smallest image"), QStringLiteral("smallest"));
+    m_recommendationGoal->addItem(i18n("Faster browsing"), QStringLiteral("fastest-browse"));
+    m_recommendationGoal->addItem(i18n("Fastest creation"), QStringLiteral("fast-build"));
+    creationForm->addRow(i18n("Optimize for:"), m_recommendationGoal);
     m_recommendationDescription = new QLabel(creation);
     m_recommendationDescription->setObjectName(QStringLiteral("creationPriorityDescription"));
     m_recommendationDescription->setWordWrap(true);
@@ -134,28 +136,28 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     auto* profileForm = new QFormLayout(m_profileControls);
     profileForm->setContentsMargins(0, 0, 0, 0);
     profileForm->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-    m_useCustomProfile = new QCheckBox(tr("Use a custom compression profile"), m_profileControls);
+    m_useCustomProfile = new QCheckBox(i18n("Use a custom compression profile"), m_profileControls);
     m_useCustomProfile->setObjectName(QStringLiteral("useCustomProfile"));
     profileForm->addRow(QString(), m_useCustomProfile);
     m_defaultProfile = new QComboBox(m_profileControls);
-    profileForm->addRow(tr("Profile:"), m_defaultProfile);
-    m_manageProfiles = new QPushButton(tr("Create or Edit Profiles…"), m_profileControls);
+    profileForm->addRow(i18n("Profile:"), m_defaultProfile);
+    m_manageProfiles = new QPushButton(i18n("Create or Edit Profiles…"), m_profileControls);
     m_manageProfiles->setIcon(QIcon::fromTheme(QStringLiteral("document-edit")));
-    m_manageProfiles->setToolTip(tr("Create a starting point or tune the exact DwarFS controls."));
+    m_manageProfiles->setToolTip(i18n("Create a starting point or tune the exact DwarFS controls."));
     profileForm->addRow(QString(), m_manageProfiles);
     creationForm->addRow(QString(), m_profileControls);
-    auto* creationItem = addPage(creation, tr("Image Creation"));
+    auto* creationItem = addPage(creation, i18n("Image Creation"));
     creationItem->setIcon(QIcon::fromTheme(QStringLiteral("drive-harddisk")));
 
     auto* diagnostics = new QWidget(this);
     auto* diagnosticsLayout = new QVBoxLayout(diagnostics);
     auto* diagnosticsIntro = new QLabel(
-        tr("Control how long DwarFSctl waits for operations before reporting a timeout."),
+        i18n("Control how long DwarFSctl waits for operations before reporting a timeout."),
         diagnostics);
     diagnosticsIntro->setWordWrap(true);
     diagnosticsLayout->addWidget(diagnosticsIntro);
     m_diagnosticHint = new QLabel(
-        tr("Enable Advanced User above to change diagnostic controls."),
+        i18n("Enable Advanced User above to change diagnostic controls."),
         diagnostics);
     m_diagnosticHint->setWordWrap(true);
     diagnosticsLayout->addWidget(m_diagnosticHint);
@@ -169,19 +171,19 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     m_commandTimeout->setDecimals(3);
     m_commandTimeout->setRange(0, 4294967.295);
     m_commandTimeout->setSingleStep(1.0);
-    m_commandTimeout->setSpecialValueText(tr("No timeout"));
-    m_commandTimeout->setSuffix(tr(" seconds"));
-    diagnosticsForm->addRow(tr("Normal operations:"), m_commandTimeout);
+    m_commandTimeout->setSpecialValueText(i18n("No timeout"));
+    m_commandTimeout->setSuffix(i18n(" seconds"));
+    diagnosticsForm->addRow(i18n("Normal operations:"), m_commandTimeout);
     m_buildTimeout = new QDoubleSpinBox(m_diagnosticControls);
     m_buildTimeout->setDecimals(3);
     m_buildTimeout->setRange(0, 4294967.295);
     m_buildTimeout->setSingleStep(1.0);
-    m_buildTimeout->setSpecialValueText(tr("No timeout"));
-    m_buildTimeout->setSuffix(tr(" seconds"));
-    diagnosticsForm->addRow(tr("Image creation:"), m_buildTimeout);
+    m_buildTimeout->setSpecialValueText(i18n("No timeout"));
+    m_buildTimeout->setSuffix(i18n(" seconds"));
+    diagnosticsForm->addRow(i18n("Image creation:"), m_buildTimeout);
     diagnosticsLayout->addWidget(m_diagnosticControls);
     diagnosticsLayout->addStretch(1);
-    auto* diagnosticsItem = addPage(diagnostics, tr("Diagnostics"));
+    auto* diagnosticsItem = addPage(diagnostics, i18n("Diagnostics"));
     diagnosticsItem->setIcon(QIcon::fromTheme(QStringLiteral("preferences-other")));
 
     m_backendPages = {general, creation, diagnostics};
@@ -219,7 +221,7 @@ void SettingsDialog::loadSettings(bool preserveEdits)
     delete m_queryContext;
     m_queryContext = new QObject(this);
     auto *context = m_queryContext;
-    setBusy(true, tr("Loading settings…"));
+    setBusy(true, i18n("Loading settings…"));
     dwarfsplugin::BackendQuery::json(context, {QStringLiteral("config"), QStringLiteral("show")},
         [this, context, preserveEdits](const dwarfsplugin::BackendReply &reply) {
         const auto config = reply.envelope.details;
@@ -241,7 +243,7 @@ void SettingsDialog::loadSettings(bool preserveEdits)
         if (!valid) {
             m_needsReload = true;
             setBusy(false);
-            showError(reply.ok ? tr("The settings response is invalid. Reload settings to try again.") : reply.error);
+            showError(reply.ok ? i18n("The settings response is invalid. Reload settings to try again.") : reply.error);
             return;
         }
         dwarfsplugin::BackendQuery::json(context,
@@ -254,7 +256,7 @@ void SettingsDialog::loadSettings(bool preserveEdits)
             if (!profiles.ok || !applyProfiles(profiles.envelope.details, selection)) {
                 m_needsReload = true;
                 setBusy(false);
-                showError(profiles.ok ? tr("The compression profile list is invalid. Reload settings to try again.") : profiles.error);
+                showError(profiles.ok ? i18n("The compression profile list is invalid. Reload settings to try again.") : profiles.error);
                 return;
             }
             if (!preserveEdits) {
@@ -274,28 +276,28 @@ void SettingsDialog::loadSettings(bool preserveEdits)
             if (preserveEdits) {
                 QStringList differences;
                 if (ui.value(QStringLiteral("open_after_mount")).toBool() != m_openAfterMount->isChecked())
-                    differences.append(tr("Open after mounting: %1").arg(ui.value(QStringLiteral("open_after_mount")).toBool() ? tr("On") : tr("Off")));
-                const auto timeoutText = [](double ms) { return ms == 0 ? tr("No timeout") : tr("%1 seconds").arg(QString::number(ms / 1000.0, 'f', 3)); };
+                    differences.append(i18n("Open after mounting: %1", ui.value(QStringLiteral("open_after_mount")).toBool() ? i18n("On") : i18n("Off")));
+                const auto timeoutText = [](double ms) { return ms == 0 ? i18n("No timeout") : i18n("%1 seconds", QString::number(ms / 1000.0, 'f', 3)); };
                 if (ui.value(QStringLiteral("command_timeout_ms")).toDouble() != qRound64(m_commandTimeout->value() * 1000.0))
-                    differences.append(tr("Normal operation timeout: %1").arg(timeoutText(ui.value(QStringLiteral("command_timeout_ms")).toDouble())));
+                    differences.append(i18n("Normal operation timeout: %1", timeoutText(ui.value(QStringLiteral("command_timeout_ms")).toDouble())));
                 if (ui.value(QStringLiteral("build_timeout_ms")).toDouble() != qRound64(m_buildTimeout->value() * 1000.0))
-                    differences.append(tr("Creation timeout: %1").arg(timeoutText(ui.value(QStringLiteral("build_timeout_ms")).toDouble())));
+                    differences.append(i18n("Creation timeout: %1", timeoutText(ui.value(QStringLiteral("build_timeout_ms")).toDouble())));
                 const auto draftMode = m_advancedUser->isChecked() && m_useCustomProfile->isChecked() ? QStringLiteral("profile") : QStringLiteral("recommend");
                 if (creation.value(QStringLiteral("default_mode")).toString() != draftMode
                     || creation.value(QStringLiteral("default_profile")).toString() != m_defaultProfile->currentData().toString()
                     || creation.value(QStringLiteral("recommendation_goal")).toString() != m_recommendationGoal->currentData().toString()) {
                     differences.append(creation.value(QStringLiteral("default_mode")).toString() == QLatin1String("profile")
-                        ? tr("Compression profile: %1").arg(creation.value(QStringLiteral("default_profile")).toString())
-                        : tr("Automatic compression: %1").arg(m_recommendationGoal->itemText(m_recommendationGoal->findData(creation.value(QStringLiteral("recommendation_goal")).toString()))));
+                        ? i18n("Compression profile: %1", creation.value(QStringLiteral("default_profile")).toString())
+                        : i18n("Automatic compression: %1", m_recommendationGoal->itemText(m_recommendationGoal->findData(creation.value(QStringLiteral("recommendation_goal")).toString()))));
                 }
                 m_message->setMessageType(differences.isEmpty() ? KMessageWidget::Information : KMessageWidget::Warning);
                 m_message->setText(differences.isEmpty()
-                    ? tr("Saved image behavior and creation settings match your changes. Review the history and Advanced User preferences, then Save to confirm all settings.")
-                    : tr("Saved settings differ from your changes. Your edits are still shown; Save will apply them.\nSaved values:\n%1").arg(differences.join(QLatin1Char('\n'))));
+                    ? i18n("Saved image behavior and creation settings match your changes. Review the history and Advanced User preferences, then Save to confirm all settings.")
+                    : i18n("Saved settings differ from your changes. Your edits are still shown; Save will apply them.\nSaved values:\n%1", differences.join(QLatin1Char('\n'))));
                 m_message->animatedShow();
             }
             if (m_advancedUser->isChecked() && m_useCustomProfile->isChecked() && !m_profiles.contains(selection))
-                showError(tr("The selected compression profile is unavailable. Choose another profile or turn off custom compression."));
+                showError(i18n("The selected compression profile is unavailable. Choose another profile or turn off custom compression."));
         });
     });
 }
@@ -312,9 +314,9 @@ bool SettingsDialog::applyProfiles(const QJsonObject &details, const QString &se
     m_profiles = names;
     m_defaultProfile->clear();
     for (const auto &name : names)
-        m_defaultProfile->addItem(name == QLatin1String("default") ? tr("DwarFS defaults") : profileLabel(name), name);
+        m_defaultProfile->addItem(name == QLatin1String("default") ? i18n("DwarFS defaults") : profileLabel(name), name);
     if (!names.contains(selection))
-        m_defaultProfile->addItem(tr("%1 (unavailable)").arg(selection), selection);
+        m_defaultProfile->addItem(i18n("%1 (unavailable)", selection), selection);
     m_defaultProfile->setCurrentIndex(m_defaultProfile->findData(selection));
     return true;
 }
@@ -324,19 +326,19 @@ void SettingsDialog::loadProfiles(const QString &selectedProfile)
     if (m_busy) return;
     delete m_queryContext;
     m_queryContext = new QObject(this);
-    setBusy(true, tr("Loading compression profiles…"));
+    setBusy(true, i18n("Loading compression profiles…"));
     dwarfsplugin::BackendQuery::json(m_queryContext,
         {QStringLiteral("config"), QStringLiteral("mkdwarfs-profiles"), QStringLiteral("list"), QStringLiteral("--all")},
         [this, selectedProfile](const dwarfsplugin::BackendReply &reply) {
         if (!reply.ok || !applyProfiles(reply.envelope.details, selectedProfile)) {
             m_needsReload = true;
             setBusy(false);
-            showError(reply.ok ? tr("The compression profile list is invalid. Reload settings to try again.") : reply.error);
+            showError(reply.ok ? i18n("The compression profile list is invalid. Reload settings to try again.") : reply.error);
             return;
         }
         setBusy(false);
         m_message->animatedHide();
-        if (!m_profiles.contains(selectedProfile)) showError(tr("The selected compression profile is unavailable. Choose another profile."));
+        if (!m_profiles.contains(selectedProfile)) showError(i18n("The selected compression profile is unavailable. Choose another profile."));
     });
 }
 
@@ -377,7 +379,7 @@ void SettingsDialog::saveSettings()
     const bool advanced = m_advancedUser->isChecked();
     delete m_queryContext;
     m_queryContext = new QObject(this);
-    setBusy(true, tr("Saving settings…"));
+    setBusy(true, i18n("Saving settings…"));
     dwarfsplugin::BackendQuery::json(m_queryContext, arguments,
         [this, expected, recent, advanced](const dwarfsplugin::BackendReply &reply) {
         if (!reply.ok || reply.envelope.details.value(QStringLiteral("preferences")) != QJsonValue(expected)) {
@@ -386,17 +388,17 @@ void SettingsDialog::saveSettings()
                 && kind != QLatin1String("Usage") && kind != QLatin1String("LockBusy"));
             setBusy(false);
             showError(m_needsReload
-                ? tr("The settings save could not be confirmed. Changes may have been saved. Reload settings to check before saving again.\n%1").arg(reply.error)
+                ? i18n("The settings save could not be confirmed. Changes may have been saved. Reload settings to check before saving again.\n%1", reply.error)
                 : reply.error);
             return;
         }
         setBusy(false);
         if (!dwarfsctl_kde::setRecentImageLimit(recent)) {
-            showError(tr("Image behavior and creation defaults were saved, but the history limit could not be saved. Your changes are still shown."));
+            showError(i18n("Image behavior and creation defaults were saved, but the history limit could not be saved. Your changes are still shown."));
             return;
         }
         if (!dwarfsctl_tray::setAdvancedUserEnabled(advanced)) {
-            showError(tr("Image behavior and history settings were saved, but the Advanced User preference could not be saved. Your changes are still shown."));
+            showError(i18n("Image behavior and history settings were saved, but the Advanced User preference could not be saved. Your changes are still shown."));
             return;
         }
         KPageDialog::accept();
@@ -431,11 +433,11 @@ void SettingsDialog::updateCreationControls()
 
     const QString goal = m_recommendationGoal->currentData().toString();
     if (goal == QStringLiteral("smallest"))
-        m_recommendationDescription->setText(tr("Spend more time creating the image to use less storage."));
+        m_recommendationDescription->setText(i18n("Spend more time creating the image to use less storage."));
     else if (goal == QStringLiteral("fastest-browse"))
-        m_recommendationDescription->setText(tr("Favor quick browsing and opening files inside the image."));
+        m_recommendationDescription->setText(i18n("Favor quick browsing and opening files inside the image."));
     else if (goal == QStringLiteral("fast-build"))
-        m_recommendationDescription->setText(tr("Create the image sooner, even if the file is larger."));
+        m_recommendationDescription->setText(i18n("Create the image sooner, even if the file is larger."));
     else
-        m_recommendationDescription->setText(tr("Balance creation time, image size, and browsing speed for everyday use."));
+        m_recommendationDescription->setText(i18n("Balance creation time, image size, and browsing speed for everyday use."));
 }

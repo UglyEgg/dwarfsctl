@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+action=$1
+prefix=$2
+data=${XDG_DATA_HOME:-"$HOME/.local/share"}
+id=org.quest.entropy.dwarfsctl.Utility.AppImage
+desktop="$data/applications/$id.desktop"
+icon="$data/icons/hicolor/scalable/apps/$id.svg"
+
+if [ "$action" = --remove-desktop ]; then
+    rm -f -- "$desktop" "$icon"
+    exit
+fi
+
+image=$(realpath -e -- "${APPIMAGE:?Run this option from the AppImage file}")
+# The desktop specification applies string escapes before parsing Exec quoting.
+escaped_image=$(printf '%s' "$image" | sed 's/\\/\\\\\\\\/g; s/["`$]/\\\\&/g; s/%/%%/g')
+case "$image" in
+    *'
+'*|*'	'*) echo 'The AppImage path contains a tab or newline.' >&2; exit 2 ;;
+esac
+mkdir -p -- "$data/applications" "$(dirname -- "$icon")"
+install -m644 -- "$prefix/share/icons/hicolor/scalable/apps/org.quest.entropy.dwarfsctl.Utility.svg" "$icon"
+temp=$(mktemp "$data/applications/.dwarfsctl-XXXXXX")
+trap 'rm -f -- "$temp"' EXIT
+while IFS= read -r line; do
+    case "$line" in
+        # Keep the executable field constant: some launchers test it before
+        # expanding %% in an AppImage filename. The shell program is fixed;
+        # the image and files are positional arguments, never shell source.
+        Exec=*) printf '%s' 'Exec=/bin/sh -c "exec \\"\\$@\\"" dwarfsctl-appimage '
+                printf '"%s" %%F\n' "$escaped_image" ;;
+        Icon=*) printf 'Icon=%s\n' "$id" ;;
+        *) printf '%s\n' "$line" ;;
+    esac
+done < "$prefix/share/applications/org.quest.entropy.dwarfsctl.Utility.desktop" > "$temp"
+chmod 644 "$temp"
+mv -fT -- "$temp" "$desktop"
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$data/applications"
+fi

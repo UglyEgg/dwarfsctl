@@ -30,6 +30,11 @@ found_rpm_arm=0
 found_debian=0
 found_ubuntu=0
 found_arch=0
+found_neon=0
+found_appimage=0
+found_flatpak=0
+found_portable_source=0
+found_fmt=0
 found_phmap=0
 found_source=0
 found_upstream=0
@@ -42,6 +47,11 @@ for output in "$@"; do
       dwarfs-dolphin-"$version"-*.fc45.aarch64.rpm) found_rpm_arm=1 ;;
       dwarfs-dolphin_"$version"-*_debian*_amd64.deb) found_debian=1 ;;
       dwarfs-dolphin_"$version"-*_ubuntu*_amd64.deb) found_ubuntu=1 ;;
+      dwarfs-dolphin_"$version"-*_neon24.04_amd64.deb) found_neon=1 ;;
+      DwarFS-Utility-"$version"-x86_64.AppImage) found_appimage=1 ;;
+      DwarFS-Utility-"$version"-x86_64.flatpak) found_flatpak=1 ;;
+      dwarfsctl-"$version"-portable-dependencies.tar.xz) found_portable_source=1 ;;
+      fmt-12.1.0.tar.gz) found_fmt=1 ;;
       dwarfs-dolphin-"$version"-source.tar.gz) found_source=1 ;;
       dwarfs-0.15.10.tar.xz) found_upstream=1 ;;
       dwarfs-dolphin-"$version"-*-x86_64.pkg.tar.zst) found_arch=1 ;;
@@ -52,10 +62,12 @@ for output in "$@"; do
   done < <(find "$output" -maxdepth 1 -type f -print0)
 done
 
-(( found_rpm_x86 && found_rpm_arm && found_debian && found_ubuntu && found_arch && found_phmap && found_source && found_upstream )) || {
+(( found_rpm_x86 && found_rpm_arm && found_debian && found_ubuntu && found_arch && found_neon && found_appimage && found_flatpak && found_portable_source && found_fmt && found_phmap && found_source && found_upstream )) || {
   echo "release set is incomplete" >&2
   exit 1
 }
+
+copy_verified RELEASE_SIGNING_KEY.asc
 
 (
   cd "$destination"

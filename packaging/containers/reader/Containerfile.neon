@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
+# SPDX-License-Identifier: GPL-3.0-or-later
+ARG BASE=invent-registry.kde.org/neon/docker-images/plasma:user
+FROM ${BASE}
+USER root
+COPY packaging/neon-dependencies.sh /tmp/neon-dependencies.sh
+RUN bash /tmp/neon-dependencies.sh && rm /tmp/neon-dependencies.sh
+ENV CC=gcc-14 CXX=g++-14
+WORKDIR /work

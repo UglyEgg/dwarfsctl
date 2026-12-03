@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "dwarfsctljob.h"
@@ -308,7 +308,7 @@ void JobProcessPool::advance()
             due.append(process);
     }
     // Completion callbacks may destroy this or another job/controller.
-    for (auto process : due) {
+    for (const auto &process : due) {
         if (!process || process->stopped) continue;
         if (process->elapsed.elapsed() >= 2000) process->interval = qMin(1000, process->interval * 2);
         process->nextObservation = process->elapsed.elapsed() + process->interval;

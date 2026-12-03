@@ -35,6 +35,9 @@ jobs:
           - distro: arch
             arch: x86_64
             runner: ubuntu-24.04
+          - distro: neon
+            arch: x86_64
+            runner: ubuntu-24.04
     runs-on: ${{ needs.documentation.outputs.full_ci == 'true' && matrix.runner || 'ubuntu-24.04' }}
     env:
       FEDORA_ARCH: ${{ matrix.arch }}

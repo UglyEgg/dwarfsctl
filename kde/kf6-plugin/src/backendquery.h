@@ -1,9 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "dwarfsctljob.h"
 #include "uiconfig.h"
+
+#include <KLocalizedString>
 #include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -49,7 +51,7 @@ public:
                                        {QStringLiteral("details"), reply.envelope.details}};
             const bool valid = reply.ok && dwarfsctl_kde::parseUiConfig(QJsonDocument(envelope).toJson(), &config);
             complete(valid, config, valid ? QString() : reply.ok
-                ? QObject::tr("The DwarFS settings response is invalid. Retry after checking the backend.")
+                ? i18n("The DwarFS settings response is invalid. Retry after checking the backend.")
                 : reply.error);
         });
     }

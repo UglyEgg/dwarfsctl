@@ -15,7 +15,7 @@ for arg in "$@"; do
  esac
 done
 case "$ID:$VERSION_ID" in
- fedora:$FEDORA_RELEASE|debian:13|ubuntu:26.04) : ;;
+ fedora:"$FEDORA_RELEASE"|debian:13|ubuntu:26.04|neon:24.04) : ;;
  *) echo "No tested package target for $ID $VERSION_ID" >&2; exit 2 ;;
 esac
 bash packaging/container-build.sh "$distro"
@@ -29,9 +29,10 @@ case "$distro" in
   ;;
  debian) package="$PWD/build-out/debian/dwarfs-dolphin_${version}-1_debian13_amd64.deb" ;;
  ubuntu) package="$PWD/build-out/ubuntu/dwarfs-dolphin_${version}-1_ubuntu26.04_amd64.deb" ;;
+ neon) package="$PWD/build-out/neon/dwarfs-dolphin_${version}-1_neon24.04_amd64.deb" ;;
 esac
 [[ -f "$package" ]] || { echo "Built package not found: $package" >&2; exit 1; }
 case "$distro" in
  fedora) pkexec /usr/bin/dnf install "$package" ;;
- debian|ubuntu) pkexec /usr/bin/apt-get install "$package" ;;
+ debian|ubuntu|neon) pkexec /usr/bin/apt-get install "$package" ;;
 esac

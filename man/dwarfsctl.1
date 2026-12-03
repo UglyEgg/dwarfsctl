@@ -1,4 +1,4 @@
-.TH DWARFSCTL 1 "2026-11-24" "dwarfsctl 0.14.1" "User Commands"
+.TH DWARFSCTL 1 "2026-11-24" "dwarfsctl 1.0.0" "User Commands"
 .SH NAME
 dwarfsctl \- JSON backend and KDE integration for DwarFS images
 .SH SYNOPSIS
@@ -9,8 +9,8 @@ dwarfsctl \- JSON backend and KDE integration for DwarFS images
 .RI [ ARGUMENTS ]
 .SH DESCRIPTION
 Build, inspect, browse, mount and extract read-only DwarFS images.
-Every command emits a JSON envelope on standard output. Diagnostics go to
-standard error. There is no --json switch.
+Commands emit one JSON envelope on standard output. Help and version output
+are plain text. Diagnostics and build progress go to standard error.
 Mount control uses the tray's session D-Bus service; other operations work
 without a desktop session. This is an unofficial integration, not affiliated
 with the DwarFS project.
@@ -23,7 +23,7 @@ Merge this configuration after system and user configuration.
 Accepted for command-line compatibility; currently has no effect.
 .TP
 .B --help
-Show global help; use COMMAND --help for command arguments.
+Show the command list. This manual describes arguments and options.
 .TP
 .B --version
 Show version and affiliation notice.
@@ -47,7 +47,10 @@ The KDE preview retains that measured image only while its result window is open
 so "Create this image" can publish it without another build. Closing the window
 discards the temporary image. If interrupted by a crash, the next desktop
 preview in the same destination folder reclaims abandoned preview files.
-The two options cannot be combined. Repeat --mkdwarfs-arg for individual argv tokens;
+--dry-run and --preview cannot be combined. A recursive build excludes its
+output path and temporary writer files from the input tree. With an explicit
+DwarFS input list, the engine uses the listed paths. Repeat --mkdwarfs-arg for
+individual argv tokens;
 input/output options are owned by dwarfsctl. --compress aliases --compression.
 .SS mount
 .B mount IMAGE
@@ -99,14 +102,27 @@ Run dwarfsck. Repeat --arg for additional arguments.
 .RI [ --path " PATH"]
 .RB [ --children-only " | " --entry-only ]
 .PP
-List the image as path-keyed JSON. --entry-only requires --path.
+Return an entries array in details. Each entry has a path, name, is_dir,
+mode and size. Size is in bytes when available and null when unknown.
+--entry-only requires --path.
 .SS cat
 .B cat IMAGE INNER_PATH DEST
 .RB [ --force ]
+.RI [ --output-mode " OCTAL"]
 .PP
+When specified, the octal output mode is applied before publication. A failure
+to apply it leaves the destination unchanged.
 Extract one file. Filename whitespace is significant. Quote paths in the shell.
 A complete output is staged beside DEST. Without --force, publication refuses
 existing destinations, including those created while extraction runs.
+.SS find
+.B find IMAGE --name=TEXT
+.br
+Find files and folders by a literal, case-insensitive filename substring
+throughout IMAGE without mounting or reading file contents. The JSON details
+contain an entries array with the same entry fields as ls and a boolean truncated flag. A search returns
+up to 500 entries and limits their combined output size. Use a more specific
+name when results are truncated. Symbolic links are matched by their own names.
 .SS peek
 .B peek IMAGE
 .PP
@@ -244,7 +260,41 @@ Session bus used for mount control.
 .SH EXIT STATUS
 0 success; 1 generic failure; 2 invalid usage; 3 missing dependency;
 4 invalid or missing path; 5 lock busy; 6 mount state error;
-7 and 8 unused; 9 internal error.
+7 and 8 unused; 9 internal error. Mounts1 may report temporary contention as
+exit 1 with JSON error.kind Busy. Wait for the tray operation to finish before
+retrying and use the structured kind to distinguish it from other failures.
+.SH COMPATIBILITY
+.SS Command line and JSON
+During the 1.x series, documented commands, option meanings and exit status
+meanings remain stable. Options forwarded to DwarFS follow the bundled
+engine's supported option schema. Incompatible interface changes require a
+new major version or an explicitly versioned interface.
+.PP
+The JSON envelope contains ok (boolean), command (string), image
+(string or null), details (object or null), warnings (array of strings),
+warning_objects (array of objects with code and message strings), and
+error (object or null). On success, error is null. On a reported failure,
+error contains the numeric code used as the process exit status, a string
+kind, and a human-readable message. Scripts should use the exit code and
+structured fields rather than parsing message text.
+.PP
+Readers should accept additional fields. Field order, human-readable text,
+and raw tool diagnostics may change. Mount commands use the separate
+Mounts1 D-Bus compatibility policy. The engine executable and its helper
+protocol are internal implementation details.
+.SS Saved settings and profiles
+Upgrades from 0.14.1 preserve supported preferences and custom profile names
+and argument lists stored in the user configuration. Reading settings leaves
+the file unchanged. Editing preferences may reformat TOML. When a bundled
+engine update changes its options, profile validation reports unsupported
+arguments so users can update their saved profiles.
+.SS DwarFS images
+The bundled upstream DwarFS version determines which image formats and
+compression codecs are supported. Consult the upstream DwarFS release notes
+for format and codec changes. Opening an image leaves its bytes unchanged.
+When updating the engine, DwarFSctl checks representative images in both
+directions wherever upstream supports that combination. Release notes
+describe upstream compatibility limits that affect DwarFSctl users.
 .SH EXAMPLES
 .nf
 dwarfsctl mkdwarfs recommend ./source --goal balanced --cache off

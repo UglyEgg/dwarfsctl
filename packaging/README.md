@@ -3,7 +3,7 @@
 Build a native package in its matching container:
 
 ```sh
-./packaging/container-build.sh fedora   # or debian, ubuntu
+./packaging/container-build.sh fedora   # or debian, ubuntu, arch, neon
 ```
 
 Artifacts are written to `build-out/<distribution>/`. The build includes the
@@ -18,30 +18,33 @@ unsafe stored filename components on every extraction path. The package includes
 both patches beside the original DwarFS source archive.
 
 Fedora builds target release 45 and default to the host CPU architecture. The
-supported Fedora architectures are x86-64 and ARM64; CI builds and installs
-both. `FEDORA_RELEASE` and `FEDORA_ARCH` are explicit automation overrides, not
+Fedora build targets are x86-64 and ARM64, and CI builds and installs both. The
+ARM64 package is a preview awaiting native Plasma verification. `FEDORA_RELEASE` and `FEDORA_ARCH` are explicit automation overrides, not
 an assurance that arbitrary releases or architectures are supported.
 
 Run the installed-package smoke test without changing the host:
 
 ```sh
-./packaging/test-package.sh fedora      # or debian, ubuntu
+./packaging/test-package.sh fedora      # or debian, ubuntu, arch, neon
 ```
 
 `./packaging/install.sh --build-only` builds for the host distribution.
 `./packaging/install.sh --system` builds and tests first, then asks the
 distribution package manager to install through PolicyKit.
 
-After all five native packages and their corresponding source archives have been
-qualified, assemble and sign the release set with:
+After qualifying the native x86-64 packages, standalone bundles and Fedora ARM64 preview
+package, assemble and sign the release set with:
 
 ```sh
 ./packaging/release-artifacts.sh ./release \
   build-out/fedora-x86_64 build-out/fedora-aarch64 \
-  build-out/debian build-out/ubuntu build-out/arch
+  build-out/debian build-out/ubuntu build-out/arch build-out/neon \
+  build-out/portable
 ```
 
-The script creates `SHA256SUMS` and `SHA256SUMS.asc`. It uses GPG key
+Sign both Fedora RPMs before assembling the release. The script requires the
+native and standalone packages, application and dependency source archives, and
+published release key. It creates `SHA256SUMS` and `SHA256SUMS.asc`. It uses GPG key
 `60C38F37374C2B51BE7CA8CC698CE0575AED79AA` by default; set
 `DWARFSCTL_SIGNING_KEY` to select another secret key explicitly. It never uses
 the SSH keys configured for Git remotes.
@@ -62,22 +65,62 @@ archive; their source and license are included in the package.
 The complete release set requires the qualified Arch package and its extra
 source archive alongside both Fedora architectures, Debian and Ubuntu.
 
-## Flatpak assessment
+## Standalone Utility packages
 
-A standalone Flatpak edition is feasible for creation, inspection and extraction,
-but it cannot replace the native package's host Dolphin plugins, KIO worker and
-Plasma integration. Flatpak installs application exports in specific locations;
-it does not install shared libraries into the host's Qt plugin directories.
-See [Flatpak desktop integration](https://docs.flatpak.org/en/latest/desktop-integration.html).
+The x86-64 Flatpak and AppImage run DwarFS Utility on Wayland. Utility can
+create images, browse and search without mounting, check integrity, and extract
+all or selected files. Use a native package for mounting, Dolphin menus,
+Properties, thumbnails, and the Plasma tray. The standalone packages have their
+own recent-image history. Checksum manifest export and verification are
+available in the native package and AppImage.
 
-The installed KDE 6.11 SDK sandbox was checked: it has no `/dev/fuse` device or
-`fusermount3`. Mounts inside a sandbox also do not provide the current host-visible
-volume workflow. A future edition should use the native Mounts1 D-Bus service as
-an optional companion, and disable mount actions when that service is absent.
-Its About action currently delegates to the tray and would also need a local
-dialog. File chooser grants, output paths and shared preferences need explicit
-portal/sandbox testing. See [Flatpak permissions](https://docs.flatpak.org/en/latest/sandbox-permissions.html).
+To stage a build, use `packaging/build-all.sh BUILD_DIR STAGE` in the Debian 13
+desktop build environment. Install `qt6-wayland`,
+`qt6-xdgdesktopportal-platformtheme`, and `qt6-svg-plugins` in that environment.
+Then make an AppDir there and package it on a host with Flatpak, the
+`org.kde.Sdk//6.11` SDK and the `org.kde.Platform//6.11` runtime installed.
 
-For the first public release, ship native packages. Treat Flatpak as a subsequent
-standalone edition with an explicit feature boundary, rather than advertising a
-manifest that has not been built or qualified.
+```sh
+bash packaging/portable/appdir.sh STAGE NEW_APPDIR TOOLS_DIR
+bash packaging/portable/package.sh NEW_APPDIR TOOLS_DIR NEW_OUTPUT_DIR
+```
+
+Use the x86-64 [linuxdeploy 1-alpha-20251107-1](https://github.com/linuxdeploy/linuxdeploy/releases/tag/1-alpha-20251107-1),
+[linuxdeploy Qt plugin](https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/tag/continuous),
+[appimagetool 1.9.1](https://github.com/AppImage/appimagetool/releases/tag/1.9.1),
+and [type 2 runtime 20251108](https://github.com/AppImage/type2-runtime/releases/tag/20251108)
+binaries in `TOOLS_DIR`. Both scripts check the pinned SHA-256 hashes in
+`packaging/portable/tool-checksums.sha256` before running the tools.
+The AppImage needs a compatible host system with FUSE support for direct
+launch. To add the AppImage launcher and its task icon to Plasma, run the
+AppImage with `--install-desktop` from the location you plan to keep it. Run
+it with `--remove-desktop` to remove that launcher and icon. The Flatpak
+installer registers its own launcher and task icon. The Flatpak uses the desktop file chooser portal for image and
+folder access. Select an output folder when creating or extracting an image.
+The bundle can be installed from a local file with no Flatpak app repository.
+
+Before distributing the standalone bundles, qualify both on a clean desktop and
+publish `dwarfsctl-VERSION-portable-dependencies.tar.xz` alongside them. This
+archive contains the exact Debian source packages, their distribution patches,
+and the AppImage runtime source and build instructions. The application source
+archive supplies the portable build recipes. The AppDir records bundled Debian
+package and source versions in `usr/share/licenses/dwarfsctl/portable-debian-sources.tsv`.
+Include both bundles and all corresponding sources in the signed release manifest.
+
+## KDE neon
+
+The `neon` target builds against KDE neon User Edition on its
+Ubuntu 24.04 base, using the official `plasma:user` container. This is a separate
+target from Ubuntu 26.04. Build and check a package with:
+
+```sh
+bash packaging/container-build.sh neon
+bash packaging/test-package.sh neon
+```
+
+The output is `build-out/neon/dwarfs-dolphin_VERSION-1_neon24.04_amd64.deb`.
+It contains the native Dolphin plugins, tray, Utility and pinned DwarFS engine.
+When fmt from the base system is too old, the build links a checksummed fmt
+12.1.0 statically and includes its corresponding source and license.
+Container installation checks and desktop acceptance are separate gates.
+Qualify on a clean neon User Edition Plasma session before each release. Testing and Unstable editions require their own qualification.

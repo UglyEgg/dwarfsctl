@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "buildfeedback.h"
+#include "../../../cpp/common/preview_marker.h"
 #include "detailsdialog.h"
 #include "operationstatus.h"
 #include "uipresentation.h"
@@ -41,10 +42,14 @@ BuildFeedback::BuildFeedback(const QString &output, QWidget *parent, bool previe
                                O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
             // The sticky bit marks a recoverable stage without adding a file
             // that the writer could see when the destination is inside the source.
-            if (m_stageFd < 0 || ::flock(m_stageFd, LOCK_SH | LOCK_NB) != 0
-                || ::fchmod(m_stageFd, S_ISVTX | S_IRWXU) != 0) {
-                discardStage();
+            bool ready = m_stageFd >= 0 && ::flock(m_stageFd, LOCK_SH | LOCK_NB) == 0
+                && ::fchmod(m_stageFd, S_ISVTX | S_IRWXU) == 0;
+            struct stat marked {};
+            if (ready) {
+                ready = ::fstat(m_stageFd, &marked) == 0
+                    && ((marked.st_mode & S_ISVTX) || dwarfsctl::createPreviewMarker(m_stageFd));
             }
+            if (!ready) discardStage();
         } else {
             m_stage.reset();
         }
