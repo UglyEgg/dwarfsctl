@@ -98,13 +98,13 @@ flatpak install --user ./DwarFS-Utility-1.0.0-x86_64.flatpak
 flatpak run org.quest.entropy.dwarfsctl.Utility
 ```
 
-For AppImage, make the file executable and run it. It requires FUSE 2 support;
+For AppImage, make the file executable and run it. It requires FUSE support;
 if that is unavailable, use the extract-and-run option:
 
 ```sh
 chmod +x ./DwarFS-Utility-1.0.0-x86_64.AppImage
 ./DwarFS-Utility-1.0.0-x86_64.AppImage
-# Without FUSE 2:
+# Without FUSE:
 ./DwarFS-Utility-1.0.0-x86_64.AppImage --appimage-extract-and-run
 ```
 
