@@ -155,6 +155,43 @@ with tempfile.TemporaryDirectory(prefix='dwarfsctl-cpp-') as tmp:
         assert img.stat().st_size==retained['summary']['image_bytes']
         assert os.stat(img).st_ino==os.stat(candidate).st_ino
     assert img.is_file() and not stage.exists()
+    # A document portal may report 0700 while omitting the sticky marker.
+    portable_output=root/'portable-preview.dwarfs'
+    with tempfile.TemporaryDirectory(prefix='.dwarfsctl-preview-', dir=root) as stage_name:
+        stage=Path(stage_name)
+        stage.chmod(0o700)
+        marker=stage/'.dwarfsctl-preview-lease'
+        marker.write_bytes(b'not a preview lease')
+        marker.chmod(0o600)
+        run('build',src,'--output',portable_output,'--preview','--preview-stage',stage,code=4)
+        marker.unlink()
+        external_marker=root/'external-marker'
+        external_marker.write_bytes(b'DwarFSctl preview lease v1\n')
+        external_marker.chmod(0o600)
+        marker.symlink_to(external_marker)
+        run('build',src,'--output',portable_output,'--preview','--preview-stage',stage,code=4)
+        marker.unlink()
+        marker.write_bytes(external_marker.read_bytes())
+        marker.chmod(0o600)
+        stale=root/'.dwarfsctl-preview-portal'
+        stale.mkdir(mode=0o700)
+        (stale/'.dwarfsctl-preview-lease').write_bytes(marker.read_bytes())
+        (stale/'.dwarfsctl-preview-lease').chmod(0o600)
+        (stale/'candidate.dwarfs').write_bytes(b'abandoned preview')
+        held=os.open(stale,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            fcntl.flock(held,fcntl.LOCK_SH)
+            measured=run('build',src,'--output',portable_output,'--preview','--preview-stage',stage)
+            assert (stale/'candidate.dwarfs').read_bytes()==b'abandoned preview'
+        finally:
+            os.close(held)
+        measured=run('build',src,'--output',portable_output,'--preview','--preview-stage',stage)
+        assert not stale.exists() and not portable_output.exists()
+        candidate=Path(measured['preview_candidate'])
+        run('build',src,'--output',portable_output,'--publish-preview',candidate,
+            '--expected-size',candidate.stat().st_size)
+        assert portable_output.is_file()
+    external_marker.unlink()
     nested_destination=src/'sub[1]*'
     nested_destination.mkdir()
     with tempfile.TemporaryDirectory(prefix='.dwarfsctl-preview-', dir=nested_destination) as stage_name:

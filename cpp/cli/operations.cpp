@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core.h"
+#include "../common/preview_marker.h"
 #include <QCryptographicHash>
 #include <QFile>
 #include <QStandardPaths>
@@ -53,7 +54,8 @@ public:
       : fd(::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) {
     struct stat info {};
     if (fd >= 0 && (::fstat(fd, &info) != 0 || info.st_uid != ::geteuid() ||
-        (info.st_mode & 0777) != 0700 || !(info.st_mode & S_ISVTX) ||
+        (info.st_mode & 0777) != 0700 ||
+        (!(info.st_mode & S_ISVTX) && !dwarfsctl::validPreviewMarker(fd)) ||
         ::flock(fd, mode | LOCK_NB) != 0)) {
       ::close(fd);
       fd = -1;
@@ -82,11 +84,13 @@ void reclaim_abandoned_previews(fs::path const &parent, fs::path const &current)
 
     // Walk the pinned directory and unlink only files created by the preview flow.
     const auto pinned = fs::path("/proc/self/fd") / std::to_string(fd);
+    const bool marker = dwarfsctl::validPreviewMarker(fd);
     std::error_code scanError;
     bool unexpected = false;
     for (fs::directory_iterator items(pinned, scanError), done;
          !scanError && items != done; items.increment(scanError)) {
       const auto name = items->path().filename().string();
+      if (marker && name == dwarfsctl::previewMarkerName) continue;
       const bool temporary = name.starts_with(".dwarfsctl-") && name.size() == 17;
       struct stat file {};
       if ((!temporary && name != preview_candidate) ||
@@ -96,6 +100,7 @@ void reclaim_abandoned_previews(fs::path const &parent, fs::path const &current)
         unexpected = true;
     }
     if (scanError || unexpected) continue;
+    if (marker && ::unlinkat(fd, dwarfsctl::previewMarkerName, 0) != 0) continue;
     struct stat held {}, named {};
     if (::fstat(fd, &held) == 0 && ::lstat(path.c_str(), &named) == 0 &&
         held.st_dev == named.st_dev && held.st_ino == named.st_ino)

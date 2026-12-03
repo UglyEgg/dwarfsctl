@@ -4,6 +4,9 @@ This file records release changes.
 
 ## 1.0.0
 
+- Support measured creation previews in Flatpak document-portal folders while
+  preserving live-preview locking and abandoned-preview cleanup.
+
 - Add standalone Wayland Flatpak and AppImage downloads for DwarFS Utility,
   with creation, browsing, search, integrity checks and extraction. Desktop
   integration and mounting continue to require the native package.
