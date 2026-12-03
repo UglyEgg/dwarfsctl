@@ -26,6 +26,15 @@ respective LGPL/GPL/MIT terms. Compression libraries, OpenSSL, libarchive,
 libfuse and coreutils are also supplied by the distribution, with its copyright
 and source packages. The app does not ship external DwarFS executables.
 
+Standalone Flatpak and AppImage editions bundle their Qt, KDE and supporting
+shared libraries. Their distribution copyright notices and exact Debian
+package/source versions are included in the app. Matching Debian source
+packages, patches and the AppImage type 2 runtime source are published as
+`dwarfsctl-VERSION-portable-dependencies.tar.xz` beside the downloads. The
+runtime includes MIT-licensed code and static dependencies with their own
+terms, including LGPL-licensed libfuse. Its sources, patch and build recipe
+are included so the runtime can be rebuilt and relinked.
+
 The two local extractor patches retain the MIT terms of the upstream files
 they modify. The DwarFS Utility AppStream metadata is dedicated under CC0-1.0.
 
