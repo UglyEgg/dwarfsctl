@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
@@ -20,7 +20,9 @@ struct BuildDialogResult {
     bool preview = false;
 };
 
-// Prompt for build options when the user selects "Build" on a directory.
-BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir);
+enum class BuildDialogMode { Integrated, Standalone, Portal };
+
+BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir,
+                                     BuildDialogMode mode = BuildDialogMode::Integrated);
 
 } // namespace dwarfsplugin

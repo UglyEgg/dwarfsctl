@@ -105,7 +105,18 @@ void ExtractionFeedback::failed(const QString &message, const dwarfsplugin::Enve
     m_status->fail(i18n("Could Not Extract"));
     m_details->setVisible(env.has_error || !env.details.isEmpty());
     finish();
-    m_summary->setText(message.isEmpty() ? i18n("The extraction could not be completed.") : message);
+    const auto reason = env.details.value(QStringLiteral("reason")).toString();
+    QString summary = message.isEmpty() ? i18n("The extraction could not be completed.") : message;
+    if (reason == QLatin1String("destination_full")) {
+        summary = i18n("The destination ran out of space. Your image is intact. Free some space or choose another folder, then try again.");
+    } else if (reason == QLatin1String("destination_exists")) {
+        summary = i18n("A file or folder already uses this name. It was kept intact. Choose a different destination and try again.");
+    } else if (reason == QLatin1String("destination_unavailable")) {
+        summary = i18n("The destination could not be written to. Check that the drive is connected and you have write access, or choose another folder.");
+    } else if (reason == QLatin1String("image_unavailable")) {
+        summary = i18n("The source image is unavailable. Reconnect its drive or locate the image, then try again.");
+    }
+    m_summary->setText(summary);
     if (m_closeWhenStopped) QDialog::reject();
 }
 

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "builddialog.h"
@@ -106,9 +106,10 @@ QString goalLabel(const QString &goal)
 
 } // namespace
 
-BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir)
+BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir, BuildDialogMode mode)
 {
     BuildDialogResult result;
+    const bool chooseFolder = mode == BuildDialogMode::Portal;
 
     QDialog dialog(parent);
     dialog.setWindowTitle(i18n("Create DwarFS Image"));
@@ -166,8 +167,8 @@ BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir)
     outputEdit->setObjectName(QStringLiteral("buildOutput"));
     outputEdit->setPlaceholderText(i18n("Image name.dwarfs"));
     outputEdit->setText(sourceInfo.fileName() + QStringLiteral(".dwarfs"));
-    QString outputDirectory = sourceInfo.dir().absolutePath();
-    auto *browseButton = new QPushButton(i18n("Browse…"), outputRow);
+    QString outputDirectory = chooseFolder ? QString{} : sourceInfo.dir().absolutePath();
+    auto *browseButton = new QPushButton(chooseFolder ? i18n("Choose Folder…") : i18n("Browse…"), outputRow);
     outputLayout->addWidget(outputEdit, 1);
     outputLayout->addWidget(browseButton);
     root->addWidget(outputRow);
@@ -177,6 +178,10 @@ BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir)
     destinationLabel->setWordWrap(true);
     destinationLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     auto updateDestination = [&] {
+        if (chooseFolder && outputDirectory.isEmpty()) {
+            destinationLabel->setText(i18n("Choose a folder to save the image."));
+            return;
+        }
         const QString name = outputEdit->text().trimmed();
         const QString path = QDir::isAbsolutePath(name)
             ? name : QDir(outputDirectory).filePath(name);
@@ -189,7 +194,19 @@ BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir)
     QObject::connect(outputEdit, &QLineEdit::textChanged, &dialog,
                      [&](const QString &) { updateDestination(); });
 
+    std::function<void()> updateCreate;
     QObject::connect(browseButton, &QPushButton::clicked, &dialog, [&]() {
+        if (chooseFolder) {
+            // Atomic publication needs access to the destination directory and its staging entries.
+            const QString directory = QFileDialog::getExistingDirectory(
+                &dialog, i18n("Choose a Folder for the DwarFS Image"), outputDirectory);
+            if (!directory.isEmpty()) {
+                outputDirectory = directory;
+                updateDestination();
+                updateCreate();
+            }
+            return;
+        }
         const QString current = outputEdit->text().trimmed();
         const QString suggested = QDir::isAbsolutePath(current)
             ? current : QDir(outputDirectory).filePath(current);
@@ -314,7 +331,13 @@ BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir)
     QString compressionName;
     bool ready = false;
     bool loading = false;
-    auto updateCreate = [&] { createButton->setEnabled(ready && !loading && !outputEdit->text().trimmed().isEmpty()); };
+    const auto validOutput = [&] {
+        const QString name = outputEdit->text().trimmed();
+        return !name.isEmpty() && (!chooseFolder
+            || (!outputDirectory.isEmpty() && name != QLatin1String(".") && name != QLatin1String("..")
+                && !name.contains(QLatin1Char('/'))));
+    };
+    updateCreate = [&] { createButton->setEnabled(ready && !loading && validOutput()); };
     QObject::connect(outputEdit, &QLineEdit::textChanged, &dialog, [&](const QString &) { updateCreate(); });
     auto fail = [&](const QString &message) {
         loading = false;
@@ -334,7 +357,7 @@ BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir)
     };
 
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
-        if (!ready || loading) return;
+        if (!ready || loading || !validOutput()) return;
         result.accepted = true;
         const QString imageName = outputEdit->text().trimmed();
         result.outputPath = QDir::isAbsolutePath(imageName)
@@ -418,7 +441,8 @@ BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir)
                         compressionStatus->setText(i18n("Optimized for %1", goalLabel(defaults.goal)));
                         QStringList explanation = recommendation.reasons;
                         explanation.append(recommendation.notes);
-                        explanation.append(i18n("Change this default in DwarFS tray Settings."));
+                        if (mode == BuildDialogMode::Integrated)
+                            explanation.append(i18n("Change this default in DwarFS tray Settings."));
                         recommendationDetails->setText(explanation.join(QStringLiteral("\n\n")));
                         whyButton->show();
                         if (!recommendation.warnings.isEmpty()) {

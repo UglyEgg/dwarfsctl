@@ -20,6 +20,7 @@ find_package(KF6StatusNotifierItem REQUIRED)
 find_package(KF6CoreAddons REQUIRED)
 find_package(KF6I18n REQUIRED)
 find_package(KF6KIO REQUIRED)
+find_package(KF6Bookmarks REQUIRED)
 find_package(KF6JobWidgets REQUIRED)
 find_package(KF6IconThemes 6.3 REQUIRED)
 find_package(KF6WidgetsAddons REQUIRED)
@@ -81,6 +82,7 @@ target_link_libraries(dwarfsctl-tray PRIVATE
   KF6::IconThemes
   KF6::KIOWidgets
   KF6::KIOFileWidgets
+  KF6::Bookmarks
   KF6::WidgetsAddons
 )
 
@@ -91,6 +93,12 @@ target_include_directories(dwarfsctl-tray PRIVATE
 )
 
 install(TARGETS dwarfsctl-tray RUNTIME DESTINATION bin)
+
+# KDE release tooling provides one gettext catalog for the desktop apps.
+if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../po" AND NOT KF_SKIP_PO_PROCESSING)
+    find_package(Gettext REQUIRED)
+    ki18n_install("${CMAKE_CURRENT_SOURCE_DIR}/../../po")
+endif()
 
 # Tray StatusNotifier icons. Install as theme icons so Plasma can render them
 # at the correct panel size (no app-side rasterization).
@@ -253,7 +261,7 @@ if(BUILD_TESTING)
     add_executable(tst_mount_executor tests/tst_mount_executor.cpp
         src/mount_executor.cpp src/mount_liveness.cpp)
     target_include_directories(tst_mount_executor PRIVATE src ../common)
-    target_link_libraries(tst_mount_executor PRIVATE Qt6::Core Qt6::Test)
+    target_link_libraries(tst_mount_executor PRIVATE Qt6::Core Qt6::Test KF6::I18n)
     add_test(NAME tst_mount_executor COMMAND tst_mount_executor)
     set_tests_properties(tst_mount_executor PROPERTIES TIMEOUT 30)
 endif()

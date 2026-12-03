@@ -9,9 +9,10 @@
   <!-- Lifted from the Dolphin plugin: canonical About + easter egg UI assets -->
   <qresource prefix="/dwarfsctl">
     <file alias="dwarfsctl_about.png">resources/about/dwarfsctl_about.png</file>
-    <file alias="github-icon.png">resources/about/github-icon.png</file>
+    <file alias="repository-icon.png">resources/about/repository-icon.png</file>
+    <file alias="homepage-icon.png">resources/about/homepage-icon.png</file>
+    <file alias="opendesktop-icon.png">resources/about/opendesktop-icon.png</file>
     <file alias="gplv3plus-icon.png">resources/about/gplv3plus-icon.png</file>
-    <file alias="DellaRespira-Regular.ttf">resources/about/DellaRespira-Regular.ttf</file>
     <file alias="LICENSE.txt">resources/about/LICENSE.txt</file>
     <file alias="CREDITS.md">resources/about/CREDITS.md</file>
     <file alias="CHANGELOG.md">../../CHANGELOG.md</file>

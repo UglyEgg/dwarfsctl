@@ -223,24 +223,41 @@ inline bool setRecentImageLimit(int value)
 {
     return image_history_detail::edit([](image_history_detail::SettingsValues &) {}, false, qBound(0, value, 9));
 }
+inline QStringList readRecentImages()
+{
+    using namespace image_history_detail;
+    FreshSettings fresh(imageHistoryPath());
+    const auto *settings = fresh.get();
+    if (!settings) return {};
+    const int maximum = limit(*settings);
+    if (maximum == 0) return {};
+    auto images = settings->value(QLatin1String(imagesKey)).toStringList();
+    if (!settings->value(QLatin1String(migratedKey), false).toBool()) {
+        FreshSettings legacy(managerPath());
+        if (!legacy.get()) return {};
+        images += legacy.get()->value(QLatin1String(imagesKey)).toStringList();
+    }
+    return normalized(images, maximum);
+}
 inline QStringList recentImages(const ImagePathResolver &resolve = canonicalImagePath)
 {
-    if (!image_history_detail::ensureMigration(resolve)) return {};
-    image_history_detail::FreshSettings fresh(imageHistoryPath());
-    if (!fresh.get()) return {};
-    return image_history_detail::normalized(fresh.get()->value(QLatin1String(image_history_detail::imagesKey)).toStringList(), image_history_detail::limit(*fresh.get()));
+    // The committed tray list remains authoritative even if obsolete legacy
+    // data could not be cleaned up after the migration committed.
+    (void)image_history_detail::ensureMigration(resolve);
+    return readRecentImages();
+}
+inline bool rememberImages(const QStringList &paths, const ImagePathResolver &resolve = canonicalImagePath)
+{
+    const auto remembered = image_history_detail::normalized(paths, 9, resolve);
+    if (remembered.isEmpty()) return false;
+    return image_history_detail::edit([&](image_history_detail::SettingsValues &settings) {
+        auto previous = settings.value(QLatin1String(image_history_detail::imagesKey)).toStringList();
+        image_history_detail::writeImages(settings, remembered + previous);
+    }, false, -1, resolve);
 }
 inline bool rememberImage(const QString &path, const ImagePathResolver &resolve = canonicalImagePath)
 {
-    const auto image = resolve(path);
-    if (image.isEmpty()) return false;
-    return image_history_detail::edit([&](image_history_detail::SettingsValues &settings) {
-        auto images = settings.value(QLatin1String(image_history_detail::imagesKey)).toStringList();
-        images = image_history_detail::normalized(images, 9);
-        images.removeAll(image);
-        images.prepend(image);
-        image_history_detail::writeImages(settings, images);
-    }, false, -1, resolve);
+    return rememberImages({path}, resolve);
 }
 inline bool forgetImage(const QString &path)
 {

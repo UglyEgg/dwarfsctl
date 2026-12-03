@@ -2,6 +2,9 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileInfo>
@@ -61,13 +64,10 @@ public:
                 fail(tr("The backend did not return an accessible mount folder."));
                 return;
             }
-            busy = false;
             progress->setRange(0, 100);
             progress->setValue(100);
             status->setText(tr("Opening mounted volume…"));
-            if (openFolder()) {
-                accept();
-            }
+            openFolder();
         });
         show();
         timer.start(300000);
@@ -77,13 +77,28 @@ protected:
     void reject() override { if (!busy) QDialog::reject(); }
     void closeEvent(QCloseEvent *event) override { if (busy) event->ignore(); else QDialog::closeEvent(event); }
 private:
-    bool openFolder() {
-        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(mountpoint))) {
+    void openFolder() {
+        // Ask the file manager to show the directory. On some Plasma sessions
+        // Qt's generic URL launcher accepts the request without opening it.
+        const auto url = QUrl::fromLocalFile(mountpoint);
+        auto message = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("/org/freedesktop/FileManager1"),
+            QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("ShowFolders"));
+        message.setArguments({QStringList{url.toString(QUrl::FullyEncoded)}, QString{}});
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message, 3000), this);
+        const auto finish = [this, watcher, url] {
+            const bool opened = !watcher->isError();
+            watcher->deleteLater();
+            busy = false;
+            if (opened || QDesktopServices::openUrl(url)) {
+                accept();
+                return;
+            }
             QMessageBox::critical(this, tr("Open mounted image"), tr("The image is mounted at %1, but the file manager could not be opened.").arg(mountpoint));
             reject();
-            return false;
-        }
-        return true;
+        };
+        if (watcher->isFinished()) finish();
+        else connect(watcher, &QDBusPendingCallWatcher::finished, this, finish);
     }
     void fail(const QString &message, const QString &details = {}) {
         if (!busy) return;

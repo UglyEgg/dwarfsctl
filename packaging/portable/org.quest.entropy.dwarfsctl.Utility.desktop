@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=DwarFS Utility
+GenericName=DwarFS Image Manager
+Comment=Create, browse, verify and extract DwarFS images
+Exec=dwarfsctl-utility %F
+Icon=org.quest.entropy.dwarfsctl.Utility
+MimeType=application/x-dwarfs;application/x-dwarfs-image;
+Terminal=false
+Categories=Qt;KDE;Utility;FileTools;
+StartupNotify=true

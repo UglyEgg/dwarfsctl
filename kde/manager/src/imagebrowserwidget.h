@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
@@ -28,11 +28,16 @@ public:
     // False while loading, after a failure, or if the image changed on disk.
     bool isReady() const;
     void setExtractAction(QAction *action);
+    void showFind();
 Q_SIGNALS:
     void selectionChanged();
     void fileActivated(const QString &innerPath);
 private:
-    void navigate(const QString &path, bool remember = true);
+    void navigate(const QString &path, bool remember = true, const QString &reveal = {});
+    void startSearch();
+    void closeFind();
+    void revealSelection();
+    void load();
     void request();
     void cancel();
     void fail(const QString &message);
@@ -42,6 +47,8 @@ private:
     std::optional<dwarfsctl_kde::FileIdentity> m_identity;
     QString m_directory = QStringLiteral("/");
     QStringList m_history;
+    QString m_query;
+    QString m_revealPath;
     dwarfsplugin::BackendReadRetry *m_readRetry = nullptr;
     quint64 m_generation = 0;
     bool m_ready = false;
@@ -55,4 +62,8 @@ private:
     QToolButton *m_up;
     QToolButton *m_retry;
     QToolButton *m_extract;
+    QToolButton *m_find;
+    QWidget *m_findBar;
+    QLineEdit *m_findText;
+    QToolButton *m_reveal;
 };

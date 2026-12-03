@@ -8,5 +8,4 @@ Terminal=false
 NoDisplay=true
 MimeType=application/x-dwarfs;application/x-dwarfs-image;
 Categories=Qt;KDE;Utility;Archiving;
-InitialPreference=10
 StartupNotify=true

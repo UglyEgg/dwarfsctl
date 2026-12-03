@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+appdir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+case "${1:-}" in
+    --install-desktop|--remove-desktop)
+        exec "$appdir/usr/libexec/dwarfsctl-appimage-desktop" "$1" "$appdir/usr"
+        ;;
+esac
+exec "$appdir/usr/bin/dwarfsctl-utility" "$@"

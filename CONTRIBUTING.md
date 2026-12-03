@@ -13,13 +13,15 @@ Podman provides the supported, reproducible build environment:
 ./packaging/container-build.sh debian   # Debian 13
 ./packaging/container-build.sh ubuntu   # Ubuntu 26.04
 ./packaging/container-build.sh arch     # Arch Linux, x86-64
+./packaging/container-build.sh neon     # KDE neon User Edition, Ubuntu 24.04 base
 ```
 
 Each command builds the complete application, runs its tests and writes a native
 package under `build-out/<distribution>/`. It does not install anything on the
 host. Run `./packaging/test-package.sh <distribution>` to install that package
 inside a disposable matching container and exercise the installed payload.
-Fedora defaults to the host architecture; CI qualifies both x86-64 and ARM64.
+Fedora defaults to the host architecture. CI builds and tests x86-64 and ARM64
+packages. ARM64 is a preview awaiting native Plasma verification.
 
 For an already provisioned Fedora, Debian or Ubuntu development environment:
 
@@ -52,10 +54,10 @@ configuration file, reproduce DwarFS option tables or invoke a shell. Mount and
 unmount requests use the tray's Mounts1 service; the tray is the only process
 that changes mount state.
 
-The public CLI always writes one JSON envelope to standard output. Diagnostics
-and build progress use standard error. Avoid changing command names, exit codes,
-envelope fields or the Mounts1 interface without a compatibility plan and
-matching contract tests.
+The [command manual](man/dwarfsctl.1) defines the compatibility policy for
+the CLI, settings, profiles and images. Preserve documented commands, exit
+codes and JSON fields, as well as the [Mounts1 interface](docs/DBUS_API.md).
+Update the corresponding contract tests when extending those interfaces.
 
 ## Tests
 
@@ -88,8 +90,13 @@ are not release-signing keys.
 
 DwarFS 0.15.10 is downloaded from its upstream release using the checksum in the
 build scripts. Packages ship the exact source archive and applicable licenses.
-Changes to the pin require a source, license, image-compatibility and option-schema
-review.
+Before changing the pin, review upstream's format and codec compatibility,
+licenses and supported options. Run the [reference image tests](tests/reader/run.sh)
+and compare the packaged candidate with the preceding DwarFSctl release. Check
+reading and extraction in each direction supported by upstream, and include any
+upstream limits that affect users in the release notes. Check that saved
+preferences and profiles still load and that changed upstream options are
+reported during profile validation.
 
 Keep SPDX headers and third-party notices intact. New dependencies must be
 compatible with GPL-3.0-or-later redistribution on every supported distribution.
@@ -101,3 +108,32 @@ the narrow test that exercises the change and run the appropriate complete
 distribution build before proposing a release. User-facing text should describe
 tasks and outcomes; implementation history belongs in commits and pull requests,
 not product documentation.
+
+## Desktop translations
+
+DwarFS Utility and the tray use the same KDE translation domain. Run
+`podir=/absolute/output/path ./Messages.sh` with GNU gettext to extract
+`dwarfsctl.pot`. Put a translated catalog at `po/<language>/dwarfsctl.po`.
+With gettext installed, building and installing either desktop component
+compiles and installs the catalog into the system locale directory. The source
+archive includes the catalogs when supplied by the translation workflow.
+
+## KDE Invent and KDE neon
+
+The Invent configuration uses KDE's repository validation templates and includes
+a source build job for the KDE neon Unstable container. The local build
+procedure below is also useful before a hosted pipeline or neon package build. Inside the official KDE neon Unstable
+container, run `bash packaging/neon-dependencies.sh` as root to install the
+build dependencies. On the Ubuntu 24.04 base this also installs a
+checksum-pinned fmt build, since the system fmt is older than DwarFS
+requires. Use GCC 14 for the DwarFS engine’s C++23 standard-library support:
+
+```sh
+CC=gcc-14 CXX=g++-14 DWARFSCTL_DWARFS_ARCHIVE=/absolute/path/to/dwarfs-0.15.10.tar.xz \
+  bash packaging/build-all.sh build/neon stage/neon
+```
+
+The supplied archive must match the pinned SHA-256. Leave the variable unset
+for the standard checksum-verified upstream download. After the dependencies
+and pinned archive are available, the build and desktop tests can run
+without network access.

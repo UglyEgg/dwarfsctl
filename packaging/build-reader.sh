@@ -8,7 +8,13 @@ build=$(cd -- "$build" && pwd)
 version=0.15.10
 sha=036109bc210b5afa593a005f798918aacdd412a3d9dbf703bed2e70477454027
 archive="$build/dwarfs-$version.tar.xz"
-if [[ ! -f "$archive" ]]; then
+if [[ ${DWARFSCTL_DWARFS_ARCHIVE+x} ]]; then
+    if [[ ! -f "$DWARFSCTL_DWARFS_ARCHIVE" ]]; then
+        printf 'DWARFSCTL_DWARFS_ARCHIVE is not a regular file: %s\n' "$DWARFSCTL_DWARFS_ARCHIVE" >&2
+        exit 2
+    fi
+    archive=$(realpath "$DWARFSCTL_DWARFS_ARCHIVE")
+elif [[ ! -f "$archive" ]]; then
     curl --fail --location --retry 3 -o "$archive.part" \
         "https://github.com/mhx/dwarfs/releases/download/v$version/dwarfs-$version.tar.xz"
     mv "$archive.part" "$archive"
@@ -40,6 +46,12 @@ if [[ $# -ge 2 ]]; then
     stage=$(cd -- "$2" && pwd)
     DESTDIR="$stage" cmake --install "$build/cmake" --component dwarfsctl-reader
     python3 "$repo/packaging/reader-notices.py" "$stage"
+    # The neon builder supplies a newer static fmt when its Ubuntu base is older.
+    if [[ -d /usr/local/share/dwarfsctl-neon ]]; then
+        mkdir -p "$stage/usr/share/dwarfsctl/sources" "$stage/usr/share/licenses/dwarfsctl"
+        cp -a /usr/local/share/dwarfsctl-neon/sources/. "$stage/usr/share/dwarfsctl/sources/"
+        cp -a /usr/local/share/dwarfsctl-neon/licenses/. "$stage/usr/share/licenses/dwarfsctl/"
+    fi
     # Ship the pinned source archive, compatibility patch, and all notices.
     install -Dm644 "$archive" "$stage/usr/share/dwarfsctl/sources/dwarfs-$version.tar.xz"
     install -Dm644 "$compat_patch" "$stage/usr/share/dwarfsctl/sources/$(basename "$compat_patch")"

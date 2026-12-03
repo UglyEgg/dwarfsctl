@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
+# SPDX-License-Identifier: CC0-1.0
+
+include:
+  - project: sysadmin/ci-utilities
+    file:
+      - /gitlab-templates/reuse-lint.yml
+      - /gitlab-templates/json-validation.yml
+      - /gitlab-templates/xml-lint.yml
+      - /gitlab-templates/yaml-lint.yml
+
+neon-qt6:
+  stage: build
+  image:
+    name: invent-registry.kde.org/neon/docker-images/plasma:unstable
+    entrypoint: [""]
+    docker:
+      user: root
+  tags:
+    - Linux
+  interruptible: true
+  variables:
+    CC: gcc-14
+    CXX: g++-14
+    JOBS: "2"
+  before_script:
+    - bash packaging/neon-dependencies.sh
+  script:
+    - bash tests/dbus_contract_check.sh
+    - python3 tests/guards.py
+    - bash packaging/build-all.sh build/neon stage/neon
+    - appstreamcli validate --strict --no-net stage/neon/usr/share/metainfo/*.metainfo.xml

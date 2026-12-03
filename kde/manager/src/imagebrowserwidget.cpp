@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "imagebrowserwidget.h"
 #include "dwarfsctljob.h"
@@ -13,6 +13,8 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QSet>
+#include <QShortcut>
+#include <utility>
 #include <QSortFilterProxyModel>
 #include <QAbstractTableModel>
 #include <QIcon>
@@ -73,12 +75,13 @@ public:
         m_link(QIcon::fromTheme(QStringLiteral("emblem-symbolic-link"))),
         m_file(QIcon::fromTheme(QStringLiteral("text-x-generic"))) {}
     int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : m_entries.size(); }
-    int columnCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : 3; }
+    int columnCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : 4; }
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
         if (orientation == Qt::Horizontal && role == Qt::DisplayRole) {
             if (section == 0) return i18n("Name");
             if (section == 1) return i18n("Size");
             if (section == 2) return i18n("Type");
+            if (section == 3) return i18n("Folder in image");
         }
         return {};
     }
@@ -89,11 +92,14 @@ public:
         if (role == TypeRole && index.column() == 0) return entry.type;
         if (role == SizeRole && index.column() == 1 && entry.size >= 0) return entry.size;
         if (role == Qt::TextAlignmentRole && index.column() == 1) return int(Qt::AlignRight | Qt::AlignVCenter);
+        if (role == Qt::ToolTipRole && index.column() == 3)
+            return QStringLiteral("<qt>%1</qt>").arg(parentPath(entry.path).toHtmlEscaped());
         if (role == Qt::DecorationRole && index.column() == 0)
             return entry.type == S_IFDIR ? m_folder : entry.type == S_IFLNK ? m_link : m_file;
         if (role == Qt::DisplayRole) {
             if (index.column() == 0) return entry.name;
             if (index.column() == 1) return entry.sizeText;
+            if (index.column() == 3) return parentPath(entry.path);
             if (index.column() == 2) return entry.type == S_IFDIR ? i18n("Folder") : entry.type == S_IFREG ? i18n("File") : entry.type == S_IFLNK ? i18n("Symbolic link") : i18n("Special file");
         }
         return {};
@@ -133,8 +139,52 @@ ImageBrowserWidget::ImageBrowserWidget(QWidget *parent) : QWidget(parent)
     bar->addWidget(m_back);
     bar->addWidget(m_up);
     bar->addWidget(m_path, 1);
+    m_find = new QToolButton(this);
+    m_find->setIcon(QIcon::fromTheme(QStringLiteral("edit-find")));
+    m_find->setToolTip(i18n("Find in Image"));
+    m_find->setAccessibleName(i18n("Find in Image"));
+    bar->addWidget(m_find);
     bar->addWidget(m_extract);
     layout->addLayout(bar);
+
+    m_findBar = new QWidget(this);
+    auto *findLayout = new QHBoxLayout(m_findBar);
+    findLayout->setContentsMargins(0, 0, 0, 0);
+    m_findText = new QLineEdit(m_findBar);
+    m_findText->setObjectName(QStringLiteral("imageFindText"));
+    m_findText->setPlaceholderText(i18n("Find a file or folder by name"));
+    m_findText->setAccessibleName(i18n("Filename to find in image"));
+    m_findText->setClearButtonEnabled(true);
+    m_findText->setMaxLength(1024);
+    auto *search = new QToolButton(m_findBar);
+    search->setText(i18n("Find"));
+    search->setEnabled(false);
+    auto *close = new QToolButton(m_findBar);
+    close->setIcon(QIcon::fromTheme(QStringLiteral("dialog-close")));
+    close->setToolTip(i18n("Close Find"));
+    close->setAccessibleName(i18n("Close Find"));
+    m_reveal = new QToolButton(m_findBar);
+    m_reveal->setObjectName(QStringLiteral("imageFindReveal"));
+    m_reveal->setText(i18n("Show in Folder"));
+    m_reveal->setEnabled(false);
+    m_reveal->hide();
+    findLayout->addWidget(m_findText, 1);
+    findLayout->addWidget(search);
+    findLayout->addWidget(m_reveal);
+    findLayout->addWidget(close);
+    m_findBar->hide();
+    layout->addWidget(m_findBar);
+    connect(m_find, &QToolButton::clicked, this, &ImageBrowserWidget::showFind);
+    connect(search, &QToolButton::clicked, this, &ImageBrowserWidget::startSearch);
+    connect(m_findText, &QLineEdit::returnPressed, this, &ImageBrowserWidget::startSearch);
+    connect(m_findText, &QLineEdit::textChanged, this, [search](const QString &text) {
+        search->setEnabled(!text.trimmed().isEmpty() && !text.contains(QLatin1Char('/')));
+    });
+    connect(m_reveal, &QToolButton::clicked, this, &ImageBrowserWidget::revealSelection);
+    connect(close, &QToolButton::clicked, this, &ImageBrowserWidget::closeFind);
+    auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), m_findBar);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escape, &QShortcut::activated, this, &ImageBrowserWidget::closeFind);
     m_state = new QLabel(i18n("Select an image to browse its files."), this);
     m_state->setObjectName(QStringLiteral("imageBrowserState"));
     m_state->setTextFormat(Qt::PlainText);
@@ -164,8 +214,14 @@ ImageBrowserWidget::ImageBrowserWidget(QWidget *parent) : QWidget(parent)
     m_view->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_view->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     m_view->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    m_view->header()->setSectionResizeMode(3, QHeaderView::Stretch);
+    m_view->setColumnHidden(3, true);
     layout->addWidget(m_view, 1);
     connect(m_view->selectionModel(), &QItemSelectionModel::selectionChanged, this, &ImageBrowserWidget::selectionChanged);
+    connect(this, &ImageBrowserWidget::selectionChanged, this, [this] {
+        m_reveal->setEnabled(!m_query.isEmpty() && isReady()
+                            && m_view->selectionModel()->selectedRows().size() == 1);
+    });
     connect(m_view, &QTreeView::doubleClicked, this, [this](const QModelIndex &index) {
         if (!isReady()) return;
         const auto name = index.siblingAtColumn(0);
@@ -176,11 +232,12 @@ ImageBrowserWidget::ImageBrowserWidget(QWidget *parent) : QWidget(parent)
     });
     connect(m_up, &QToolButton::clicked, this, [this] { navigate(parentPath(m_directory)); });
     connect(m_back, &QToolButton::clicked, this, [this] {
-        if (!m_history.isEmpty()) navigate(m_history.takeLast(), false);
+        if (!m_query.isEmpty()) navigate(m_directory, false);
+        else if (!m_history.isEmpty()) navigate(m_history.takeLast(), false);
     });
     connect(m_retry, &QToolButton::clicked, this, [this] {
         m_identity = identity();
-        navigate(m_directory, false);
+        load();
     });
     auto *upAction = new QAction(this);
     upAction->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Up));
@@ -223,8 +280,16 @@ void ImageBrowserWidget::setImage(const QString &path)
     m_ready = false;
     m_image = path;
     m_identity = identity();
-    if (changed) { m_directory = QStringLiteral("/"); m_history.clear(); }
+    if (changed) {
+        m_directory = QStringLiteral("/");
+        m_history.clear();
+        m_findText->clear();
+        m_findBar->hide();
+    }
     if (path.isEmpty()) {
+        m_query.clear();
+        m_revealPath.clear();
+        m_view->setColumnHidden(3, true);
         m_model->replace();
         m_path->setText(m_directory);
         m_state->setText(i18n("Select an image to browse its files."));
@@ -233,28 +298,75 @@ void ImageBrowserWidget::setImage(const QString &path)
         Q_EMIT selectionChanged();
         return;
     }
+    m_revealPath.clear();
     navigate(m_directory, false);
 }
-void ImageBrowserWidget::updateNavigation()
-{
-    m_back->setEnabled(!m_image.isEmpty() && !m_history.isEmpty());
-    m_up->setEnabled(!m_image.isEmpty() && m_directory != QLatin1String("/"));
-}
-void ImageBrowserWidget::navigate(const QString &path, bool remember)
+void ImageBrowserWidget::showFind()
 {
     if (m_image.isEmpty()) return;
-    cancel();
-    m_ready = false;
+    m_findBar->show();
+    m_findText->setFocus();
+    m_findText->selectAll();
+}
+
+void ImageBrowserWidget::startSearch()
+{
+    const auto query = m_findText->text();
+    if (m_image.isEmpty() || query.trimmed().isEmpty() || query.contains(QLatin1Char('/'))) return;
+    m_query = query;
+    m_revealPath.clear();
+    load();
+}
+
+void ImageBrowserWidget::closeFind()
+{
+    m_findBar->hide();
+    m_findText->clear();
+    if (!m_query.isEmpty()) navigate(m_directory, false);
+    m_view->setFocus();
+}
+
+void ImageBrowserWidget::revealSelection()
+{
+    const auto paths = selectedPaths();
+    if (m_query.isEmpty() || paths.size() != 1) return;
+    navigate(parentPath(paths.constFirst()), true, paths.constFirst());
+}
+
+void ImageBrowserWidget::updateNavigation()
+{
+    m_back->setEnabled(!m_image.isEmpty() && (!m_query.isEmpty() || !m_history.isEmpty()));
+    m_up->setEnabled(!m_image.isEmpty() && m_query.isEmpty() && m_directory != QLatin1String("/"));
+    m_find->setEnabled(!m_image.isEmpty());
+    m_reveal->setVisible(!m_query.isEmpty());
+}
+
+void ImageBrowserWidget::navigate(const QString &path, bool remember, const QString &reveal)
+{
+    if (m_image.isEmpty()) return;
+    m_query.clear();
+    m_revealPath = reveal;
     if (remember && path != m_directory) m_history.append(m_directory);
     m_directory = path;
-    m_path->setText(path);
+    load();
+}
+
+void ImageBrowserWidget::load()
+{
+    cancel();
+    m_ready = false;
+    m_path->setText(m_query.isEmpty() ? m_directory : i18n("Find in Image"));
     m_model->replace();
-    m_state->setText(i18n("Loading files…"));
+    m_view->setColumnHidden(3, m_query.isEmpty());
+    if (m_query.isEmpty() && m_view->header()->sortIndicatorSection() == 3)
+        m_view->sortByColumn(0, Qt::AscendingOrder);
+    m_state->setText(m_query.isEmpty() ? i18n("Loading files…") : i18n("Finding items…"));
     m_retry->hide();
     updateNavigation();
     Q_EMIT selectionChanged();
     request();
 }
+
 void ImageBrowserWidget::fail(const QString &message)
 {
     m_ready = false;
@@ -270,11 +382,17 @@ void ImageBrowserWidget::request()
         [this, generation](bool ok, const dwarfsctl_kde::UiConfig &config, const QString &error) {
         if (generation != m_generation) return;
         if (!ok) { m_job = nullptr; fail(error); return; }
+        const bool searching = !m_query.isEmpty();
+        const auto args = searching
+            ? QStringList{QStringLiteral("find"), QStringLiteral("--name=") + m_query,
+                          QStringLiteral("--"), m_image}
+            : QStringList{QStringLiteral("ls"), m_image, QStringLiteral("--path"), m_directory,
+                          QStringLiteral("--children-only")};
         auto *job = new dwarfsplugin::DwarfsctlJob(
-            {i18n("Read image files"), {QStringLiteral("ls"), m_image, QStringLiteral("--path"), m_directory,
-            QStringLiteral("--children-only")}, config.command_timeout_ms, false}, this);
+            {searching ? i18n("Find in Image") : i18n("Read image files"), args, config.command_timeout_ms, false,
+             dwarfsplugin::DwarfsctlJob::OutputFormat::Json, searching ? 3 * 1024 * 1024 : 0}, this);
         m_job = job;
-        connect(job, &KJob::result, this, [this, job, generation] {
+        connect(job, &KJob::result, this, [this, job, generation, searching] {
             if (generation != m_generation || m_job != job) return;
             m_job = nullptr;
             if (m_identity != identity()) { fail(i18n("The image changed. Retry to refresh its files.")); return; }
@@ -286,7 +404,9 @@ void ImageBrowserWidget::request()
             }
             m_readRetry->cancel();
             const auto value = envelope.details.value(QStringLiteral("entries"));
-            if (!value.isArray()) { fail(i18n("The image listing is invalid.")); return; }
+            const auto invalid = searching ? i18n("The image search results are invalid.") : i18n("The image listing is invalid.");
+            const auto truncated = envelope.details.value(QStringLiteral("truncated"));
+            if (!value.isArray() || (searching && !truncated.isBool())) { fail(invalid); return; }
             const auto entries = value.toArray();
             QSet<QString> paths;
             paths.reserve(entries.size());
@@ -301,9 +421,9 @@ void ImageBrowserWidget::request()
                 if (!value.isObject() || !validPath(path) || paths.contains(path)
                     || !name.isString() || !integer(mode, 4294967295.0)
                     || !(size.isNull() || integer(size, 9007199254740991.0))
-                    || (path == m_directory || parentPath(path) != m_directory)
-                    || (path != QLatin1String("/") && name.toString() != path.mid(path.lastIndexOf(QLatin1Char('/')) + 1))) {
-                    fail(i18n("The image listing is invalid.")); return;
+                    || path == QLatin1String("/") || (!searching && parentPath(path) != m_directory)
+                    || name.toString() != path.mid(path.lastIndexOf(QLatin1Char('/')) + 1)) {
+                    fail(invalid); return;
                 }
                 paths.insert(path);
                 rows.push_back({name.toString(), path,
@@ -313,7 +433,25 @@ void ImageBrowserWidget::request()
             }
             m_model->replace(std::move(rows));
             m_ready = true;
-            m_state->setText(entries.isEmpty() ? i18n("This directory is empty.") : i18np("1 entry", "%1 entries", entries.size()));
+            if (searching) {
+                if (truncated.toBool())
+                    m_state->setText(i18np("Showing %1 match. Enter a more specific name to narrow the search.",
+                                          "Showing %1 matches. Enter a more specific name to narrow the search.", entries.size()));
+                else
+                    m_state->setText(entries.isEmpty() ? i18n("No matching files or folders.")
+                        : i18np("1 match in image", "%1 matches in image", entries.size()));
+            } else {
+                m_state->setText(entries.isEmpty() ? i18n("This directory is empty.") : i18np("1 entry", "%1 entries", entries.size()));
+                const auto reveal = std::exchange(m_revealPath, {});
+                if (!reveal.isEmpty()) {
+                    const auto matches = m_proxy->match(m_proxy->index(0, 0), PathRole, reveal, 1, Qt::MatchExactly);
+                    if (!matches.isEmpty()) {
+                        m_view->selectionModel()->setCurrentIndex(matches.constFirst(), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                        m_view->scrollTo(matches.constFirst());
+                        m_view->setFocus();
+                    }
+                }
+            }
             Q_EMIT selectionChanged();
         });
         job->start();

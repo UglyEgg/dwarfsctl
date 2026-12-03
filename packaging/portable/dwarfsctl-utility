@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+prefix=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export XDG_DATA_DIRS="$prefix/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"
+export DWARFSCTL_BIN="$prefix/bin/dwarfsctl"
+export DWARFSCTL_ENGINE="$prefix/libexec/dwarfsctl-engine"
+if [ ! -f /.flatpak-info ]; then
+    export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/dwarfsctl-utility"
+fi
+if [ "$#" = 1 ] && [ "$1" = --version ]; then
+    exec "$prefix/bin/dwarfsctl-manager" --standalone --version
+fi
+exec "$prefix/bin/dwarfsctl-manager" --standalone -- "$@"

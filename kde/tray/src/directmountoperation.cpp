@@ -63,7 +63,7 @@ void DirectMountOperation::showCurrent()
     if (m_dialog) { m_dialog->show(); m_dialog->raise(); m_dialog->activateWindow(); }
 }
 bool DirectMountOperation::start(const QString &title, const QString &running,
-                                const QString &success, Work work)
+                                const QString &success, Work work, Finalize finalize)
 {
     if (isActive()) { showCurrent(); return false; }
     if (!work) return false;
@@ -76,10 +76,11 @@ bool DirectMountOperation::start(const QString &title, const QString &running,
         catch (const std::exception &error) { *result = failedResult(QString::fromUtf8(error.what())); }
         catch (...) { *result = failedResult(i18n("The mount operation could not be completed.")); }
     });
-    connect(m_thread, &QThread::finished, this, [this, result, success] {
+    connect(m_thread, &QThread::finished, this, [this, result, success, finalize = std::move(finalize)] {
         m_thread->wait();
         m_thread->deleteLater();
         m_thread = nullptr;
+        if (finalize) *result = finalize(*result);
         const auto doc = QJsonDocument::fromJson(*result);
         const auto envelope = doc.object();
         auto *feedback = static_cast<Feedback *>(m_dialog.data());

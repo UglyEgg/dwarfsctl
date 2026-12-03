@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <QAction>
@@ -38,6 +38,7 @@
 #include <QDBusContext>
 #include <QDBusMessage>
 #include <functional>
+#include <utility>
 #include <memory>
 
 #include <QDBusConnection>
@@ -214,6 +215,10 @@ public:
             rebuildMenu();
         });
 
+        m_mountWaitTimer.setSingleShot(true);
+        m_mountWaitTimer.setTimerType(Qt::PreciseTimer);
+        connect(&m_mountWaitTimer, &QTimer::timeout, this, [this] { finishMountWait(false); });
+
         // Initial state.
         QTimer::singleShot(0, this, &TrayController::refresh);
     }
@@ -279,6 +284,14 @@ private slots:
                 available.insert(image, exists ? QJsonValue(S_ISREG(source.st_mode))
                     : error == ENOENT || error == ENOTDIR ? QJsonValue(false) : QJsonValue(QJsonValue::Null));
             }
+            QJsonArray knownPlaces;
+            for (const auto &image : images) {
+                const auto point = MountExecutor::managedMountpoint(image);
+                if (!point.isEmpty()) knownPlaces.append(QJsonObject{
+                    {QStringLiteral("image"), image}, {QStringLiteral("mountpoint"), point},
+                    {QStringLiteral("icon"), QStringLiteral("dwarfsctl-volume")}});
+            }
+            envelope.insert(QStringLiteral("known_places"), knownPlaces);
             QJsonObject icons;
             for (const auto &row : envelope.value(QStringLiteral("details")).toObject().value(QStringLiteral("mounts")).toArray()) {
                 const auto mount = row.toObject();
@@ -306,8 +319,14 @@ private slots:
                 mounts.append({row.value(QStringLiteral("image")).toString(), row.value(QStringLiteral("mountpoint")).toString(),
                     envelope.value(QStringLiteral("places_icons")).toObject().value(row.value(QStringLiteral("mountpoint")).toString()).toString()});
             }
+            m_knownPlaces.clear();
+            for (const auto &entry : envelope.value(QStringLiteral("known_places")).toArray()) {
+                const auto row = entry.toObject();
+                m_knownPlaces.append({row.value(QStringLiteral("image")).toString(),
+                    row.value(QStringLiteral("mountpoint")).toString(), row.value(QStringLiteral("icon")).toString()});
+            }
             applyMounts(mounts);
-        });
+        }, true);
     }
 
     void applyMounts(const QList<MountRecord> &mounts)
@@ -316,31 +335,10 @@ private slots:
         m_mounts = mounts;
         updateIcon();
 
-        QHash<QString, QString> beforeByMountpoint;
-        QHash<QString, QString> afterByMountpoint;
-        for (const auto& record : before) {
-            beforeByMountpoint.insert(record.mountpoint, record.image);
-        }
-        for (const auto& record : m_mounts) {
-            afterByMountpoint.insert(record.mountpoint, record.image);
-        }
-
-        // The tray owns mount state, so it also owns the Dolphin sidebar view.
-        // This covers mounts started through the CLI, MIME opener, properties
-        // page, file action plugin, or the tray itself.
-        for (auto it = beforeByMountpoint.cbegin(); it != beforeByMountpoint.cend(); ++it) {
-            if (!afterByMountpoint.contains(it.key())) {
-                dwarfsctl_tray::syncPlacesEntry(false, it.value(), it.key());
-            }
-        }
-        for (auto it = afterByMountpoint.cbegin(); it != afterByMountpoint.cend(); ++it) {
-            if (!beforeByMountpoint.contains(it.key())
-                || beforeByMountpoint.value(it.key()) != it.value()) {
-                QString icon;
-                for (const auto &record : m_mounts) if (record.mountpoint == it.key()) { icon = record.icon; break; }
-                dwarfsctl_tray::syncPlacesEntry(true, it.value(), it.key(), icon);
-            }
-        }
+        QList<dwarfsctl_tray::ImagePlace> places;
+        for (const auto &record : m_mounts) places.append({record.image, record.mountpoint, record.icon});
+        if (!dwarfsctl_tray::reconcilePlacesEntries(places, m_knownPlaces))
+            qWarning("Could not save DwarFS Places entries");
 
         auto keyset = [](const QList<MountRecord>& v) {
             QSet<QString> s;
@@ -374,34 +372,34 @@ private slots:
         };
 
         if (m_mounts.isEmpty()) {
-            auto* none = m_menu->addAction(tr("No mounted DwarFS volumes"));
+            auto* none = m_menu->addAction(i18n("No mounted DwarFS volumes"));
             none->setEnabled(false);
         } else {
-            auto* mountedMenu = m_menu->addMenu(tr("Mounted Volumes"));
+            auto* mountedMenu = m_menu->addMenu(i18n("Mounted Volumes"));
             mountedMenu->setToolTipsVisible(true);
             for (const auto& r : m_mounts) {
                 auto* volume = mountedMenu->addMenu(menuLabel(dwarfsctl_tray::imageMenuLabel(r.image, peers)));
                 volume->menuAction()->setToolTip(tooltip(r.image));
 
-                auto* open = volume->addAction(tr("Open in Dolphin"));
+                auto* open = volume->addAction(i18n("Open in Dolphin"));
                 connect(open, &QAction::triggered, this, [mp = r.mountpoint]() {
                     QDesktopServices::openUrl(QUrl::fromLocalFile(mp));
                 });
 
-                auto* unmount = volume->addAction(tr("Unmount"));
+                auto* unmount = volume->addAction(i18n("Unmount"));
                 unmount->setEnabled(!m_directOperation->isActive());
                 connect(unmount, &QAction::triggered, this, [this, mp = r.mountpoint]() {
-                    startDirectOperation(tr("Unmount Volume"), tr("Unmounting volume…"), tr("Volume unmounted."),
+                    startDirectOperation(i18n("Unmount Volume"), i18n("Unmounting volume…"), i18n("Volume unmounted."),
                         [mp] { MountExecutor executor(nullptr); return executor.unmountByMountpoint(mp); });
                 });
             }
 
             if (m_mounts.size() > 1) {
                 mountedMenu->addSeparator();
-                auto* unmountAll = mountedMenu->addAction(tr("Unmount All"));
+                auto* unmountAll = mountedMenu->addAction(i18n("Unmount All"));
                 unmountAll->setEnabled(!m_directOperation->isActive());
                 connect(unmountAll, &QAction::triggered, this, [this]() {
-                    startDirectOperation(tr("Unmount All Volumes"), tr("Unmounting volumes…"), tr("Volumes unmounted."),
+                    startDirectOperation(i18n("Unmount All Volumes"), i18n("Unmounting volumes…"), i18n("Volumes unmounted."),
                         [] { MountExecutor executor(nullptr); return executor.unmountAll(); });
                 });
             }
@@ -409,20 +407,20 @@ private slots:
 
         m_menu->addSeparator();
 
-        auto* utility = m_menu->addAction(tr("Open DwarFS Utility…"));
+        auto* utility = m_menu->addAction(i18n("Open DwarFS Utility…"));
         connect(utility, &QAction::triggered, this, [this]() { openUtility(); });
 
         // Shared image history is refreshed each time this menu opens.
-        auto* recentMenu = m_menu->addMenu(tr("Recent Images"));
+        auto* recentMenu = m_menu->addMenu(i18n("Recent Images"));
         const int limit = m_recentLimit;
         recentMenu->setEnabled(limit > 0);
         recentMenu->setToolTipsVisible(true);
         if (limit <= 0) {
-            auto* disabled = recentMenu->addAction(tr("Disabled"));
+            auto* disabled = recentMenu->addAction(i18n("Disabled"));
             disabled->setEnabled(false);
         } else {
             if (images.isEmpty()) {
-                auto* empty = recentMenu->addAction(tr("No Recent Images"));
+                auto* empty = recentMenu->addAction(i18n("No Recent Images"));
                 empty->setEnabled(false);
             } else {
                 for (const auto& img : images) {
@@ -445,7 +443,7 @@ private slots:
                         } else if (entry.action == dwarfsctl_tray::ImageMenuAction::LocateInUtility) {
                             openUtility(img);
                         } else {
-                            startDirectOperation(tr("Mount Image"), tr("Mounting %1…").arg(QFileInfo(img).fileName()), tr("Image mounted."),
+                            startDirectOperation(i18n("Mount Image"), i18n("Mounting %1…", QFileInfo(img).fileName()), i18n("Image mounted."),
                                 [img] { MountExecutor executor(nullptr); return executor.mount(img); });
                         }
                     });
@@ -453,39 +451,39 @@ private slots:
             }
 
             recentMenu->addSeparator();
-            auto* clear = recentMenu->addAction(tr("Clear Recent Image History"));
-            clear->setToolTip(tr("Remove saved image paths from Utility and tray history. Image files and mounted volumes are kept."));
+            auto* clear = recentMenu->addAction(i18n("Clear Recent Image History"));
+            clear->setToolTip(i18n("Remove saved image paths from Utility and tray history. Image files and mounted volumes are kept."));
             clear->setEnabled(!images.isEmpty());
             connect(clear, &QAction::triggered, this, [this]() {
                 if (!dispatch([] {
                     return QJsonDocument(QJsonObject{{QStringLiteral("ok"), dwarfsctl_tray::clearRecentlyMountedImages()}}).toJson();
                 }, [this](const QByteArray &raw) {
                     if (!QJsonDocument::fromJson(raw).object().value(QStringLiteral("ok")).toBool())
-                        m_item->showMessage(tr("Could Not Clear Recent Images"),
-                            tr("The image history could not be fully cleared. Check that preferences are available, then try again."),
+                        m_item->showMessage(i18n("Could Not Clear Recent Images"),
+                            i18n("The image history could not be fully cleared. Check that preferences are available, then try again."),
                             QStringLiteral("dialog-error"), 5000);
                     refresh();
-                })) m_item->showMessage(tr("DwarFSctl"), tr("The mount state is being checked. Try again shortly."),
+                })) m_item->showMessage(i18n("DwarFSctl"), i18n("The mount state is being checked. Try again shortly."),
                     QStringLiteral("dialog-information"), 3000);
             });
         }
 
         m_menu->addSeparator();
 
-        auto* settings = m_menu->addAction(tr("Settings…"));
+        auto* settings = m_menu->addAction(i18n("Settings…"));
         connect(settings, &QAction::triggered, this, [this]() {
             SettingsDialog dialog(m_menu);
             dialog.exec();
         });
 
-        auto* about = m_menu->addAction(tr("About DwarFSctl"));
+        auto* about = m_menu->addAction(i18n("About DwarFSctl"));
         connect(about, &QAction::triggered, this, [this]() { showAboutDialog(m_menu); });
 
         if (m_directOperation->isActive()) {
-            auto *current = m_menu->addAction(tr("Show Current Operation…"));
+            auto *current = m_menu->addAction(i18n("Show Current Operation…"));
             connect(current, &QAction::triggered, m_directOperation, &dwarfsctl_tray::DirectMountOperation::showCurrent);
         }
-        auto* quit = m_menu->addAction(tr("Quit"));
+        auto* quit = m_menu->addAction(i18n("Quit"));
         quit->setEnabled(!m_directOperation->isActive());
         connect(quit, &QAction::triggered, qApp, &QCoreApplication::quit);
     }
@@ -495,8 +493,8 @@ private:
     {
         const QStringList arguments = image.isEmpty() ? QStringList{} : QStringList{image};
         if (!QProcess::startDetached(QStringLiteral("dwarfsctl-manager"), arguments)) {
-            m_item->showMessage(tr("Could Not Open DwarFS Utility"),
-                tr("The application could not be started."), QStringLiteral("dialog-error"), 5000);
+            m_item->showMessage(i18n("Could Not Open DwarFS Utility"),
+                i18n("The application could not be started."), QStringLiteral("dialog-error"), 5000);
         }
     }
 
@@ -505,11 +503,11 @@ private:
     {
         if (m_directOperation->isActive()) { m_directOperation->showCurrent(); return; }
         if (m_authorityBusy) {
-            m_item->showMessage(tr("DwarFSctl"), tr("The mount state is being checked. Try again shortly."), QStringLiteral("dialog-information"), 3000);
+            m_item->showMessage(i18n("DwarFSctl"), i18n("The mount state is being checked. Try again shortly."), QStringLiteral("dialog-information"), 3000);
             return;
         }
         m_authorityBusy = true;
-        if (m_directOperation->start(title, running, success, std::move(work))) rebuildMenu();
+        if (m_directOperation->start(title, running, success, std::move(work), dwarfsctl_tray::finishPlacesUnmount)) rebuildMenu();
         else m_authorityBusy = false;
     }
 
@@ -520,17 +518,27 @@ private:
             {QStringLiteral("image"), image}, {QStringLiteral("details"), QJsonObject{}},
             {QStringLiteral("warnings"), QJsonArray{}}, {QStringLiteral("warning_objects"), QJsonArray{}},
             {QStringLiteral("error"), QJsonObject{{QStringLiteral("code"), 1}, {QStringLiteral("kind"), QStringLiteral("Busy")},
-                {QStringLiteral("message"), tr("A mount operation is already running. Wait for it to finish, then refresh the mount state.")}}}
+                {QStringLiteral("message"), i18n("A mount operation is already running. Wait for it to finish, then refresh the mount state.")}}}
         }).toJson(QJsonDocument::Compact));
+    }
+
+    void finishMountWait(bool refreshFinished)
+    {
+        if (!m_waitingMount) return;
+        const bool canDispatch = refreshFinished && m_mountWaitTimer.remainingTime() > 0;
+        auto waiting = std::exchange(m_waitingMount, {});
+        m_mountWaitTimer.stop();
+        waiting(canDispatch);
     }
 
     // Admission is owned by the GUI thread. All filesystem and process work,
     // including refresh, shares this one slot; repeated refresh requests coalesce.
     bool dispatch(dwarfsctl_tray::DirectMountOperation::Work work,
-                  std::function<void(const QByteArray &)> completed)
+                  std::function<void(const QByteArray &)> completed, bool refreshing = false)
     {
         if (m_authorityBusy) return false;
         m_authorityBusy = true;
+        m_refreshInFlight = refreshing;
         auto result = std::make_shared<QByteArray>();
         m_worker = QThread::create([work = std::move(work), result] {
             try { *result = work(); }
@@ -545,6 +553,8 @@ private:
             m_worker->deleteLater();
             m_worker = nullptr;
             m_authorityBusy = false;
+            m_refreshInFlight = false;
+            finishMountWait(true);
             completed(*result);
             if (m_refreshPending) QTimer::singleShot(0, this, &TrayController::refresh);
         });
@@ -568,14 +578,14 @@ private:
                         msg = errV.toObject().value("message").toString();
                     }
                     if (msg.isEmpty()) {
-                        msg = tr("Operation failed");
+                        msg = i18n("Operation failed");
                     }
                 }
             }
         }
 
         if (!msg.isEmpty() && notify) {
-            m_item->showMessage(tr("DwarFSctl"), msg, QStringLiteral("dialog-error"), 5000);
+            m_item->showMessage(i18n("DwarFSctl"), msg, QStringLiteral("dialog-error"), 5000);
         }
 
         // Refresh state first.
@@ -621,10 +631,14 @@ private:
     QThread *m_worker = nullptr;
     bool m_authorityBusy = false;
     bool m_refreshPending = false;
+    bool m_refreshInFlight = false;
+    QTimer m_mountWaitTimer;
+    std::function<void(bool)> m_waitingMount;
     KStatusNotifierItem* m_item;
     QMenu* m_menu;
     KDirWatch* m_watch;
     QList<MountRecord> m_mounts;
+    QList<dwarfsctl_tray::ImagePlace> m_knownPlaces;
     dwarfsctl_tray::DirectMountOperation *m_directOperation;
 };
 
@@ -701,19 +715,39 @@ private:
                     dwarfsctl_tray::DirectMountOperation::Work work)
     {
         if (!m_ctl) return QStringLiteral("{}");
-        if (m_ctl->m_authorityBusy) return m_ctl->executorBusyReply(command, image);
+        // A passive refresh may delay one Mount. Foreground work and a full
+        // waiting slot still reject contention without dispatching it.
+        const bool waitForRefresh = command == QLatin1String("mount")
+            && m_ctl->m_refreshInFlight && !m_ctl->m_waitingMount;
+        if (m_ctl->m_authorityBusy && !waitForRefresh)
+            return m_ctl->executorBusyReply(command, image);
         auto reply = message().createReply();
         const auto bus = connection();
         setDelayedReply(true);
-        m_ctl->dispatch(std::move(work), [this, bus, reply, command](const QByteArray &result) mutable {
-            reply.setArguments({QString::fromUtf8(result)});
+        auto complete = [this, bus, reply, command](const QByteArray &result) mutable {
+            const auto completed = dwarfsctl_tray::finishPlacesUnmount(result);
+            reply.setArguments({QString::fromUtf8(completed)});
             bus.send(reply);
-            const auto envelope = QJsonDocument::fromJson(result).object();
+            const auto envelope = QJsonDocument::fromJson(completed).object();
             const bool notDispatched = envelope.value(QStringLiteral("details")).toObject()
                 .value(QStringLiteral("reason")).toString() == QLatin1String("record_not_found");
             if (command != QLatin1String("mount_list") && command != QLatin1String("mount_status") && !notDispatched)
                 m_ctl->refresh();
-        });
+        };
+        if (waitForRefresh) {
+            m_ctl->m_waitingMount = [this, work = std::move(work), complete = std::move(complete),
+                                      bus, reply, command, image](bool ready) mutable {
+                if (ready) {
+                    m_ctl->dispatch(std::move(work), std::move(complete));
+                } else {
+                    reply.setArguments({m_ctl->executorBusyReply(command, image)});
+                    bus.send(reply);
+                }
+            };
+            m_ctl->m_mountWaitTimer.start(8000);
+        } else {
+            m_ctl->dispatch(std::move(work), std::move(complete));
+        }
         return {};
     }
     TrayController* m_ctl = nullptr;

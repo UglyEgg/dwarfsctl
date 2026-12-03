@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
         token == "--section" || token == "--goal" || token == "--cache" ||
         token == "--algo" || token == "--input" || token == "--dir" ||
         token == "--image" || token == "--mountpoint" || token == "--arg" ||
-        token == "--mkdwarfs-arg") {
+        token == "--mkdwarfs-arg" || token == "--name") {
       pass_value = true;
       continue;
     }

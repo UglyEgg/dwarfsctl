@@ -46,6 +46,8 @@ install -Dm644 kde/tray/autostart-mount-lifetime.conf \
 mkdir -p "$stage/usr/share/dbus-1/services"
 sed 's|@EXEC@|/usr/bin/dwarfsctl-tray|g' kde/tray/org.quest.entropy.dwarfsctl.Tray.service.in > "$stage/usr/share/dbus-1/services/org.quest.entropy.dwarfsctl.Tray.service"
 install -Dm644 LICENSE "$stage/usr/share/licenses/dwarfsctl/LICENSE"
+install -Dm644 LICENSES/CC0-1.0.txt "$stage/usr/share/licenses/dwarfsctl/CC0-1.0.txt"
+install -Dm644 LICENSES/MIT.txt "$stage/usr/share/licenses/dwarfsctl/MIT.txt"
 install -Dm644 THIRD_PARTY_NOTICES.md "$stage/usr/share/licenses/dwarfsctl/THIRD_PARTY_NOTICES.md"
 
 install -Dm644 kde/mime/icons/dwarfsctlimage.svg "$stage/usr/share/icons/hicolor/scalable/mimetypes/dwarfsctlimage.svg"

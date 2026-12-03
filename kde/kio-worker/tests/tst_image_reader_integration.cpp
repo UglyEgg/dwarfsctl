@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // End-to-end test: real `dwarfsctl ls` output parsed by the worker's own parser.
@@ -200,8 +200,11 @@ private Q_SLOTS:
         const CopyOutResult copied = copyOutToLocal(image,
                                                     QStringLiteral("/hello.txt"),
                                                     destination,
-                                                    false);
+                                                    false,
+                                                    0640);
         QVERIFY2(copied.ok, qPrintable(copied.error));
+        QVERIFY(QFileInfo(destination).permission(QFileDevice::ReadGroup));
+        QVERIFY(!QFileInfo(destination).permission(QFileDevice::ReadOther));
         QCOMPARE(copied.size, quint64(6));
         QFile output(destination);
         QVERIFY(output.open(QIODevice::ReadOnly));

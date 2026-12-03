@@ -18,6 +18,7 @@
 #include <QProcessEnvironment>
 #include <QSaveFile>
 #include <QTemporaryDir>
+#include <memory>
 
 static QString trayBinary;
 static const QString service = QStringLiteral("org.quest.entropy.dwarfsctl.Tray");
@@ -29,6 +30,7 @@ class RuntimeContract : public QObject {
     QTemporaryDir home;
     QProcess tray;
     QList<QJsonArray> snapshots;
+    std::unique_ptr<QLockFile> startupLock;
 
     QJsonObject call(const QString &method, const QVariantList &args = {}) {
         QDBusInterface proxy(service, path, interface, QDBusConnection::sessionBus());
@@ -106,11 +108,36 @@ private Q_SLOTS:
             env.insert(QString::fromLatin1(name), home.path());
         env.insert(QStringLiteral("XDG_RUNTIME_DIR"), runtime);
         env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        startupLock = std::make_unique<QLockFile>(runtime + QStringLiteral("/dwarfsctl/mounts.lock"));
+        QVERIFY(startupLock->tryLock());
         tray.setProcessEnvironment(env);
         tray.start(trayBinary, {});
         QVERIFY(tray.waitForStarted(5000));
         QTRY_VERIFY_WITH_TIMEOUT(bus.interface()->isServiceRegistered(service).value(), 10000);
         QVERIFY(bus.connect(service, path, interface, QStringLiteral("MountsChanged"), this, SLOT(changed(QString))));
+    }
+
+    void mountWaitsForStartupRefresh()
+    {
+        QDBusInterface proxy(service, path, interface, QDBusConnection::sessionBus());
+        proxy.setTimeout(7000);
+        const auto missing = home.filePath(QStringLiteral("absent.dwarfs"));
+        QTest::qWait(100);
+        QDBusPendingReply<QString> first = proxy.asyncCall(QStringLiteral("Mount"), missing);
+        const QDBusReply<QString> second = proxy.call(QStringLiteral("Mount"), missing);
+        const QDBusReply<int> version = proxy.call(QStringLiteral("ApiMajor"));
+        startupLock.reset();
+
+        QVERIFY(second.isValid());
+        const auto busy = QJsonDocument::fromJson(second.value().toUtf8()).object();
+        QCOMPARE(busy.value("error").toObject().value("kind").toString(), QStringLiteral("Busy"));
+        QVERIFY(version.isValid());
+        QCOMPARE(version.value(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(first.isFinished(), 7000);
+        QVERIFY(!first.isError());
+        const auto result = QJsonDocument::fromJson(first.value().toUtf8()).object();
+        envelope(result, QStringLiteral("mount"), false);
+        QCOMPARE(result.value("error").toObject().value("kind").toString(), QStringLiteral("Cli"));
     }
 
     void cliForwarding() {

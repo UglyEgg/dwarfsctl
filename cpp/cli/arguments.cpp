@@ -14,7 +14,8 @@ static const std::map<std::string, CommandSpec> commands{
       {"force", "overwrite-output", "yes", "dry-run", "preview"},
       {"mkdwarfs-arg"}}},
     {"ls", {1, 1, {"path"}, {"children-only", "entry-only"}, {}}},
-    {"cat", {3, 3, {}, {"force"}, {}}},
+    {"cat", {3, 3, {"output-mode"}, {"force"}, {}}},
+    {"find", {1, 1, {"name"}, {}, {}}},
     {"peek", {1, 1, {}, {}, {}}},
     {"usage", {1, 1, {}, {}, {}}},
     {"extract", {2, 2, {"arg", "path"}, {}, {"arg", "path"}}},
@@ -53,7 +54,7 @@ Input parse(QStringList const &raw) {
   const std::set<std::string> valued{
       "--arg",  "--mkdwarfs-arg", "--output", "--compression", "--compress",
       "--path", "--mountpoint",   "--image",  "--algo",        "--input",
-      "--dir",  "--section",      "--goal",   "--cache"};
+      "--dir",  "--section",      "--goal",   "--cache", "--name"};
   bool literal = false;
   for (int i = 0; i < raw.size(); ++i) {
     auto t = str(raw[i]);
@@ -135,6 +136,11 @@ Input parse(QStringList const &raw) {
   if (in.positions.size() < static_cast<size_t>(spec.min) ||
       in.positions.size() > static_cast<size_t>(spec.max))
     throw Error(2, "wrong number of arguments for " + in.command);
+  if (in.command == "find") {
+    const auto name = in.get("name");
+    if (name.size() > 4096 || name.find('/') != std::string::npos || qs(name).trimmed().isEmpty())
+      throw Error(2, "--name requires a filename search term without slashes (up to 4096 UTF-8 bytes)");
+  }
   if (in.command == "extract" && in.has("path") && in.has("arg"))
     throw Error(2, "--path cannot be combined with --arg");
   if (in.command == "config set" && in.positions.size() % 2 != 0)

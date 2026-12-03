@@ -1,5 +1,5 @@
 #include <QCoreApplication>
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "mount_executor.h"
@@ -23,7 +23,9 @@
 #include <QThread>
 #include <QUuid>
 #include <QHash>
+#include <KLocalizedString>
 
+#include <cerrno>
 #include <csignal>
 #include <stdexcept>
 #include <sys/prctl.h>
@@ -388,10 +390,9 @@ struct Identity {
     QString lockPath;
 };
 
-Identity resolveIdentity(const QString& imagePath)
+Identity identityForCanonical(const QString &imagePath, const QString &canonical)
 {
     QFileInfo fi(imagePath);
-    const auto canonical = boundedCanonicalFilePath(imagePath);
     const auto bytes = canonical.toUtf8();
     const auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
 
@@ -418,6 +419,11 @@ Identity resolveIdentity(const QString& imagePath)
     const auto lockPath = QDir(lockDir).filePath(QString::fromLatin1(hash) + QStringLiteral(".lock"));
 
     return {canonical, QString::fromLatin1(hash), mountRoot, mountpoint, lockDir, lockPath};
+}
+
+Identity resolveIdentity(const QString &imagePath)
+{
+    return identityForCanonical(imagePath, boundedCanonicalFilePath(imagePath));
 }
 
 void removeManagedMountDirectory(const QString& mountpoint)
@@ -511,6 +517,13 @@ QJsonArray usableRegistryMounts(bool removeDirectories, bool &cleaned,
 
 } // namespace
 
+QString MountExecutor::managedMountpoint(const QString &imagePath)
+{
+    // The refresh worker already resolved history paths. Do not repeat source
+    // I/O just to identify an older sidebar entry.
+    return imagePath.isEmpty() ? QString{} : identityForCanonical(imagePath, imagePath).mountpoint;
+}
+
 QByteArray MountExecutor::listMounts() try
 {
     bool cleaned = false;
@@ -586,7 +599,7 @@ QByteArray MountExecutor::mount(const QString& imagePath) try
     auto ident = resolveIdentity(imagePath);
     if (ident.canonicalImage.isEmpty()) {
         return QJsonDocument(errEnvelope(QStringLiteral("mount"), imagePath, 1,
-            QStringLiteral("Cli"), QStringLiteral("The image path could not be resolved. It may be unavailable or temporarily unresponsive."))).toJson(QJsonDocument::Indented);
+            QStringLiteral("Cli"), i18n("The image is unavailable. Check that its drive or network location is connected, then open the image again."))).toJson(QJsonDocument::Indented);
     }
     QDir().mkpath(ident.mountRoot);
     QDir().mkpath(ident.lockDir);
@@ -617,7 +630,7 @@ QByteArray MountExecutor::mount(const QString& imagePath) try
     }
     const auto generation = sourceGeneration(ident.canonicalImage);
     if (generation.isEmpty()) return QJsonDocument(errEnvelope(QStringLiteral("mount"), imagePath, 1,
-        QStringLiteral("MountState"), QStringLiteral("The image is not an available regular file."))).toJson();
+        QStringLiteral("MountState"), i18n("The image is unavailable. Check that its drive or network location is connected, then open the image again."))).toJson();
     QDir().mkpath(ident.mountpoint);
 
     const auto observed = checkedObservation(ident.mountpoint);
@@ -662,7 +675,7 @@ QByteArray MountExecutor::mount(const QString& imagePath) try
         : QFileInfo(engineOverride).absoluteFilePath();
     if (!QFileInfo(engine).isExecutable()) {
         return QJsonDocument(errEnvelope(QStringLiteral("mount"), imagePath, 3,
-            QStringLiteral("DependencyMissing"), QStringLiteral("bundled dwarfsctl engine is unavailable")))
+            QStringLiteral("DependencyMissing"), i18n("The bundled DwarFS engine could not be started. Reinstall DwarFSctl, then try again.")))
             .toJson(QJsonDocument::Indented);
     }
 
@@ -695,13 +708,20 @@ QByteArray MountExecutor::mount(const QString& imagePath) try
         // no kernel mount is safe to discard. A crash/timeout has an unknown
         // handoff outcome, so preserve its intent for a later kernel check.
         if (completedNormally) removeFailedIntent(operation, ident.mountpoint);
-        auto response = errEnvelope(QStringLiteral("mount"), imagePath, 1, QStringLiteral("MountState"),
-            stderrText.trimmed().isEmpty() ? QStringLiteral("The image could not be mounted (code %1)").arg(code)
-                                         : stderrText.trimmed().right(2000));
-        response.insert(QStringLiteral("details"), QJsonObject{{QStringLiteral("program"), engine},
+        struct stat fuse {};
+        const bool fuseMissing = completedNormally && ::stat("/dev/fuse", &fuse) != 0 && errno == ENOENT;
+        const QString message = fuseMissing
+            ? i18n("This system does not provide FUSE for mounting. You can still browse or extract the image in DwarFS Utility.")
+            : completedNormally
+                ? i18n("The image could not be mounted. You can still browse or extract it in DwarFS Utility. See Details for the system error.")
+                : i18n("The mount result could not be confirmed. Check DwarFS Volumes in the system tray before trying again.");
+        auto response = errEnvelope(QStringLiteral("mount"), imagePath, 1, QStringLiteral("MountState"), message);
+        QJsonObject details{{QStringLiteral("program"), engine},
             {QStringLiteral("args"), QJsonArray::fromStringList(args)}, {QStringLiteral("exit_code"), code},
             {QStringLiteral("_stdout"), QString::fromUtf8(stdoutText)}, {QStringLiteral("_stderr"), stderrText},
-            {QStringLiteral("mountpoint"), ident.mountpoint}});
+            {QStringLiteral("mountpoint"), ident.mountpoint}};
+        if (fuseMissing) details.insert(QStringLiteral("reason"), QStringLiteral("fuse_unavailable"));
+        response.insert(QStringLiteral("details"), details);
         return QJsonDocument(response).toJson(QJsonDocument::Indented);
     }
 

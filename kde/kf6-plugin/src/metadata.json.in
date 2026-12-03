@@ -4,8 +4,7 @@
     "Description": "DwarFS integration backed by dwarfsctl.",
     "Icon": "database",
     "Authors": [
-      { "Name": "Richard Majewski" },
-      { "Name": "Varanid Works" }
+      { "Name": "Richard Majewski" }
     ],
     "License": "GPL-3.0-or-later",
     "Version": "@PROJECT_VERSION@",

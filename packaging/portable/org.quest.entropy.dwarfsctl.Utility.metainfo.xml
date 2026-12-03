@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest> -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<component type="desktop-application">
+  <id>org.quest.entropy.dwarfsctl.Utility</id>
+  <name>DwarFS Utility</name>
+  <summary>Create, browse and extract DwarFS images</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="quest.entropy"><name>Richard Majewski</name></developer>
+  <description>
+    <p>Open a compressed DwarFS filesystem image, browse or search its contents,
+       check its integrity and extract individual files or the entire image.
+       Build new images from folders.</p>
+    <p>The standalone edition operates on images directly. The native DwarFSctl
+       package provides mounting, Dolphin plugins and Plasma tray controls.</p>
+  </description>
+  <launchable type="desktop-id">org.quest.entropy.dwarfsctl.Utility.desktop</launchable>
+  <url type="homepage">https://dwfs.entropy.quest/</url>
+  <url type="bugtracker">https://github.com/UglyEgg/dwarfsctl/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

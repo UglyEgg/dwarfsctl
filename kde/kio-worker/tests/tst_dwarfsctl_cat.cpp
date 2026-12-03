@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Tests for the `dwarfsctl cat` client.
@@ -119,10 +119,12 @@ private Q_SLOTS:
         const CopyOutResult replaced = copyOutToLocal(QStringLiteral("/image.dwarfs"),
                                                       QStringLiteral("/inside.txt"),
                                                       destination,
-                                                      true);
+                                                      true, 0640);
         QVERIFY2(replaced.ok, qPrintable(replaced.error));
         QVERIFY(logFile.open(QIODevice::ReadOnly));
-        QVERIFY(logFile.readAll().contains("--force"));
+        const QByteArray replacementCall = logFile.readAll();
+        QVERIFY(replacementCall.contains("--force"));
+        QVERIFY(replacementCall.contains("--output-mode=640"));
     }
 
     void copyOutRejectsADirectoryWithoutStartingTheBackend()
@@ -169,7 +171,7 @@ while True: time.sleep(0.01)
         QVERIFY(QDir(dir.path()).mkdir(QStringLiteral(".dwarfsctl-copy-foreign")));
         const QString foreign = writeTempFile(dir, QStringLiteral(".dwarfsctl-copy-foreign/keep"), "competitor");
         bool witnessed = false;
-        const auto result = copyOutToLocal(QStringLiteral("/image"), QStringLiteral("/file"), destination, false, [&] {
+        const auto result = copyOutToLocal(QStringLiteral("/image"), QStringLiteral("/file"), destination, false, -1, [&] {
             QFile ready(destination + QStringLiteral(".ready"));
             if (!ready.open(QIODevice::ReadOnly)) return false;
             const QString stage = QString::fromUtf8(ready.readAll());

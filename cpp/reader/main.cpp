@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 #include <dwarfs/block_compressor.h>
 #include <dwarfs/glob_matcher.h>
 #include <dwarfs/logger.h>
@@ -10,6 +10,8 @@
 #include <dwarfs/utility/filesystem_extractor.h>
 #include <dwarfs/version.h>
 #include <dwarfs_tool_main.h>
+#include <QString>
+#include <QStringDecoder>
 
 #include <algorithm>
 #include <array>
@@ -20,7 +22,62 @@
 #include <string>
 #include <vector>
 
-// Private, positional protocol. stdout is JSON for inspect/ls/version and raw
+namespace {
+nlohmann::json imageEntry(dwarfs::reader::filesystem_v2 const &fs,
+                          dwarfs::reader::dir_entry_view const &entry,
+                          std::string const &path) {
+  auto inode = entry.inode();
+  return {{"name", path == "/" ? "" : entry.name()},
+          {"path", path},
+          {"is_dir", inode.is_directory()},
+          {"mode", inode.mode()},
+          {"size", inode.is_regular_file() ? nlohmann::json(fs.getattr(inode).size())
+                                           : nlohmann::json(nullptr)}};
+}
+
+QString fold(QString const &name) {
+  return name.normalized(QString::NormalizationForm_C).toCaseFolded();
+}
+
+nlohmann::json findInImage(dwarfs::reader::filesystem_v2 const &fs,
+                           std::string_view query) {
+  const auto needle = fold(QString::fromUtf8(query));
+  if (needle.trimmed().isEmpty() || query.size() > 4096 ||
+      needle.contains(QLatin1Char('/')))
+    throw std::invalid_argument("expected a filename search term");
+
+  constexpr size_t maxResults = 500;
+  constexpr size_t maxResultBytes = 2 * 1024 * 1024;
+  struct ResultLimitReached {};
+  nlohmann::json entries = nlohmann::json::array();
+  size_t resultBytes = 0;
+  bool truncated = false;
+  try {
+    fs.walk([&](auto entry) {
+      QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+      const auto name = entry.name();
+      const QString decoded = utf8(QByteArrayView(name));
+      if (utf8.hasError() || !fold(decoded).contains(needle)) return;
+      auto path = entry.unix_path();
+      if (path.empty() || path == "/") return;
+      if (path.front() != '/') path.insert(0, 1, '/');
+      const QString decodedPath = utf8(QByteArrayView(path));
+      // The GUI can only address paths that round-trip through UTF-8.
+      if (utf8.hasError() || decodedPath.contains(QChar::Null)) return;
+      if (entries.size() == maxResults) throw ResultLimitReached{};
+      auto row = imageEntry(fs, entry, path);
+      resultBytes += row.dump().size() + 1;
+      if (resultBytes > maxResultBytes) throw ResultLimitReached{};
+      entries.push_back(std::move(row));
+    });
+  } catch (ResultLimitReached const &) {
+    truncated = true;
+  }
+  return {{"entries", std::move(entries)}, {"truncated", truncated}};
+}
+} // namespace
+
+// Private, positional protocol. stdout is JSON for inspect/ls/find/version and raw
 // bytes for cat; all diagnostics go to stderr. The public C++ CLI owns argument
 // validation, stable envelopes, locking and atomic destination publication.
 int main(int argc, char **argv) {
@@ -49,14 +106,14 @@ int main(int argc, char **argv) {
     }
     if (argc < 3)
       throw std::invalid_argument(
-          "expected inspect, cat or extract and an image");
+          "expected an image and a reader command");
     std::string_view command(argv[1]);
     if ((command == "inspect" && argc != 3) ||
         ((command == "cat" || command == "extract") && argc != 4) ||
-        (command == "ls" && argc != 5) ||
+        (command == "ls" && argc != 5) || (command == "find" && argc != 4) ||
         (command == "extract-selected" && argc < 5) ||
         (command != "inspect" && command != "cat" && command != "extract" &&
-         command != "extract-selected" && command != "ls"))
+         command != "extract-selected" && command != "ls" && command != "find"))
       throw std::invalid_argument("invalid reader protocol arguments");
     dwarfs::os_access_generic os;
     dwarfs::stream_logger logger(std::cerr, os);
@@ -92,14 +149,7 @@ int main(int argc, char **argv) {
         throw std::invalid_argument("not a directory in image: " + path);
       nlohmann::json entries = nlohmann::json::array();
       auto append = [&](auto const &entry, std::string const &entryPath) {
-        auto inode = entry.inode();
-        entries.push_back({{"name", entryPath == "/" ? "" : entry.name()},
-                           {"path", entryPath},
-                           {"is_dir", inode.is_directory()},
-                           {"mode", inode.mode()},
-                           {"size", inode.is_regular_file()
-                                        ? nlohmann::json(fs.getattr(inode).size())
-                                        : nlohmann::json(nullptr)}});
+        entries.push_back(imageEntry(fs, entry, entryPath));
       };
       std::function<void(dwarfs::reader::dir_entry_view const &,
                          std::string const &, bool)> children;
@@ -123,6 +173,8 @@ int main(int argc, char **argv) {
         return a["path"] < b["path"];
       });
       std::cout << nlohmann::json({{"entries", std::move(entries)}}).dump() << '\n';
+    } else if (command == "find") {
+      std::cout << findInImage(fs, argv[3]).dump() << '\n';
     } else if (command == "cat") {
       // Exact path lookup, never a glob; brackets and asterisks are filenames.
       std::string path(argv[3]);

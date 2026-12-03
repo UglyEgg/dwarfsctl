@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "managerwindow.h"
@@ -21,7 +21,10 @@
 #include <QProcess>
 #include <cstdio>
 #include <QFileDialog>
+#include <QElapsedTimer>
+#include <QLockFile>
 #include <QLineEdit>
+#include <QSaveFile>
 #include <QSettings>
 #include <QJsonDocument>
 #include <QScopeGuard>
@@ -296,6 +299,21 @@ private Q_SLOTS:
         QVERIFY(!extract->isEnabled());
     }
 
+    void standaloneKeepsImageActionsWithoutHostIntegration()
+    {
+        DwarfsManagerWindow window(nullptr, DwarfsManagerWindow::Mode::Standalone);
+        for (const auto *name : {"mountAction", "browseAction", "showImageInFolderAction", "settingsAction"}) {
+            QVERIFY(action(window, name));
+            QVERIFY(!action(window, name)->isVisible());
+        }
+        for (const auto *name : {"openImageAction", "createImageAction", "findInImageAction",
+                                 "extractAction", "extractSelectedAction", "verifyAction", "aboutAction"}) {
+            QVERIFY(action(window, name));
+            QVERIFY(action(window, name)->isVisible());
+        }
+        QVERIFY(window.findChild<QFrame *>(QStringLiteral("mountStateBox"))->isHidden());
+    }
+
     void longImageNamesRemainReadableAtMinimumWidth()
     {
         QTemporaryDir directory;
@@ -338,11 +356,11 @@ private Q_SLOTS:
         auto *summary = window.findChild<QLabel *>(QStringLiteral("sidebarSummary"));
         QVERIFY(images && forget && summary);
         QCOMPARE(images->count(), 2); // Section heading plus the image.
-        QVERIFY(forget->isEnabled());
+        QTRY_VERIFY(forget->isEnabled());
         QCOMPARE(summary->text(), i18n("1 image"));
 
         forget->trigger();
-        QCOMPARE(images->count(), 0);
+        QTRY_COMPARE(images->count(), 0);
         QCOMPARE(summary->text(), i18n("No images added"));
         QVERIFY(QFileInfo::exists(path));
     }
@@ -354,11 +372,46 @@ private Q_SLOTS:
         const auto path = backend.image(QStringLiteral("startup.dwarfs"));
         QVERIFY(dwarfsctl_kde::rememberImage(path));
         DwarfsManagerWindow window;
-        QVERIFY(imageList(window)->currentItem());
+        QTRY_VERIFY(imageList(window)->currentItem());
         QCOMPARE(imageList(window)->currentItem()->data(Qt::UserRole + 1).toString(), path);
         QVERIFY(imageList(window)->currentItem()->flags().testFlag(Qt::ItemIsSelectable));
         QTRY_VERIFY_WITH_TIMEOUT(action(window, "extractAction")->isEnabled(), 5000);
     }
+    void historyMigrationDoesNotBlockWindowUnderSettingsLock()
+    {
+        BrowserBackend backend;
+        QVERIFY(backend.prepare());
+        const auto missing = backend.directory.filePath(QStringLiteral("legacy.dwarfs"));
+        {
+            auto settings = backend.settings();
+            settings.setValue(QStringLiteral("recent/images"), QStringList{missing});
+            settings.sync();
+            QCOMPARE(settings.status(), QSettings::NoError);
+        }
+        QLockFile lock(backend.settings().fileName() + QStringLiteral(".lock"));
+        QVERIFY(lock.tryLock(0));
+
+        QElapsedTimer startup;
+        startup.start();
+        DwarfsManagerWindow window;
+        window.show();
+        QVERIFY2(startup.elapsed() < 2500, "Window startup waited on history migration");
+        auto *views = window.findChild<QTabWidget *>(QStringLiteral("imageViews"));
+        views->setCurrentIndex(1);
+        QVERIFY2(startup.elapsed() < 2500, "Changing tabs waited on the settings writer");
+
+        bool responsive = false;
+        QTimer::singleShot(0, &window, [&] { responsive = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(responsive, 1000);
+        QVERIFY(backend.settings().contains(QStringLiteral("recent/images")));
+
+        lock.unlock();
+        QTRY_VERIFY(imageItem(window, missing));
+        QTRY_VERIFY(!backend.settings().contains(QStringLiteral("recent/images")));
+        QTRY_COMPARE(backend.settings().value(QStringLiteral("view/selected")).toString(), QStringLiteral("files"));
+        QCOMPARE(dwarfsctl_kde::readRecentImages(), QStringList{missing});
+    }
+
     void unavailableHistoryRemainsVisibleAndCanBeLocated()
     {
         BrowserBackend backend;
@@ -367,7 +420,7 @@ private Q_SLOTS:
         QVERIFY(dwarfsctl_kde::rememberImage(missing));
         { auto settings = backend.settings(); settings.setValue(QStringLiteral("view/selected"), QStringLiteral("files")); settings.sync(); }
         DwarfsManagerWindow window;
-        QVERIFY(imageItem(window, missing));
+        QTRY_VERIFY(imageItem(window, missing));
         QVERIFY(imageItem(window, missing)->text().contains(QStringLiteral("Unavailable")));
         recoveryPageIsFocused(window, false);
         auto *views = window.findChild<QTabWidget *>(QStringLiteral("imageViews"));
@@ -414,14 +467,16 @@ private Q_SLOTS:
         QCOMPARE(action(window, "browseAction")->text(), QStringLiteral("Open Mounted Folder"));
         QVERIFY(!action(window, "locateImageAction")->isEnabled());
         sourceActionsDisabled(window);
+        QTRY_VERIFY(action(window, "forgetImageAction")->isEnabled());
         action(window, "forgetImageAction")->trigger();
-        QVERIFY(!dwarfsctl_kde::recentImages().contains(missing));
+        QTRY_VERIFY(!dwarfsctl_kde::readRecentImages().contains(missing));
         QVERIFY(imageItem(window, missing));
         QVERIFY(action(window, "mountAction")->isEnabled());
+        QTRY_VERIFY(action(window, "clearRecentImagesAction")->isEnabled());
         action(window, "clearRecentImagesAction")->trigger();
-        QVERIFY(dwarfsctl_kde::recentImages().isEmpty());
+        QTRY_VERIFY(dwarfsctl_kde::readRecentImages().isEmpty());
         QVERIFY(imageItem(window, missing));
-        QCOMPARE(imageList(window)->count(), 2); // Mounted heading plus its retained image.
+        QTRY_COMPARE(imageList(window)->count(), 2); // Mounted heading plus its retained image.
         QFile file(preserved);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), QByteArray("test image"));
@@ -441,8 +496,9 @@ private Q_SLOTS:
         QVERIFY(dwarfsctl_kde::recentImages().isEmpty());
         QTRY_VERIFY_WITH_TIMEOUT(action(window, "extractAction")->isEnabled(), 5000);
         QVERIFY(!action(window, "clearRecentImagesAction")->isEnabled());
+        QTRY_VERIFY(action(window, "forgetImageAction")->isEnabled());
         action(window, "forgetImageAction")->trigger();
-        QCOMPARE(imageList(window)->count(), 0);
+        QTRY_COMPARE(imageList(window)->count(), 0);
         QVERIFY(QFileInfo::exists(path));
     }
     void equalBasenamesShowTheirDifferentParentFolders()
@@ -477,6 +533,7 @@ private Q_SLOTS:
         { auto settings = backend.settings(); settings.setValue(QStringLiteral("view/selected"), QStringLiteral("files")); settings.sync(); }
         DwarfsManagerWindow window;
         window.show();
+        QTRY_VERIFY(imageItem(window, missing));
         recoveryPageIsFocused(window, false);
         QVERIFY(action(window, "locateImageAction")->isEnabled());
         const bool previous = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
@@ -525,9 +582,9 @@ private Q_SLOTS:
             QVERIFY(original.open(QIODevice::ReadOnly));
             QCOMPARE(original.readAll(), QByteArray("original returned"));
         } else {
-            QVERIFY(!dwarfsctl_kde::recentImages().contains(missing));
-            QVERIFY(dwarfsctl_kde::recentImages().contains(replacement));
-            QVERIFY(!imageItem(window, missing));
+            QTRY_VERIFY(!imageItem(window, missing));
+            QVERIFY(!dwarfsctl_kde::readRecentImages().contains(missing));
+            QVERIFY(dwarfsctl_kde::readRecentImages().contains(replacement));
             QCOMPARE(imageList(window)->currentItem()->data(Qt::UserRole + 1).toString(), replacement);
             QVERIFY(!QFileInfo::exists(missing));
         }
@@ -547,7 +604,7 @@ private Q_SLOTS:
         const auto second = backend.directory.filePath(QStringLiteral("second-unavailable.dwarfs"));
         QVERIFY(dwarfsctl_kde::rememberImage(first));
         DwarfsManagerWindow window;
-        QVERIFY(imageItem(window, first));
+        QTRY_VERIFY(imageItem(window, first));
         QVERIFY(dwarfsctl_kde::rememberImage(second));
         QTRY_VERIFY_WITH_TIMEOUT(imageItem(window, second), 5000);
         QVERIFY(dwarfsctl_kde::forgetImage(first));
@@ -566,7 +623,7 @@ private Q_SLOTS:
         QVERIFY(dwarfsctl_kde::rememberImage(missing));
         QVERIFY(dwarfsctl_kde::rememberImage(available));
         DwarfsManagerWindow window;
-        QVERIFY(imageItem(window, available));
+        QTRY_VERIFY(imageItem(window, available));
         QVERIFY(imageItem(window, missing));
         QCOMPARE(imageList(window)->currentItem()->data(Qt::UserRole + 1).toString(), available);
         imageList(window)->setCurrentItem(imageItem(window, missing));
@@ -642,6 +699,43 @@ private Q_SLOTS:
         QCOMPARE(rings->totalBytes(), quint64(42));
         QVERIFY(dwarfsctl_kde::fileIdentity(first) == identity);
     }
+    void imageReplacementEndsUsageLoadingAndCanBeRetried()
+    {
+        BrowserBackend backend;
+        QVERIFY(backend.prepare());
+        const auto path = backend.image(QStringLiteral("usage-delayed.dwarfs"));
+        const auto original = dwarfsctl_kde::fileIdentity(path);
+        QVERIFY(original);
+        DwarfsManagerWindow window;
+        window.findChild<QTabWidget *>(QStringLiteral("imageViews"))->setCurrentIndex(2);
+        auto *rings = static_cast<ContentRingsWidget *>(window.findChild<QWidget *>(QStringLiteral("contentRings")));
+        auto *error = window.findChild<KMessageWidget *>(QStringLiteral("inlineError"));
+        QVERIFY(rings && error);
+        window.openImages({path});
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(backend.directory.filePath(QStringLiteral("backend.usage-started"))), 5000);
+
+        QSaveFile replacement(path);
+        QVERIFY(replacement.open(QIODevice::WriteOnly));
+        const QByteArray replacementContents("replacement image");
+        QCOMPARE(replacement.write(replacementContents), replacementContents.size());
+        QVERIFY(replacement.commit());
+        QVERIFY(dwarfsctl_kde::fileIdentity(path) != original);
+
+        QFile release(backend.directory.filePath(QStringLiteral("backend.usage-release")));
+        QVERIFY(release.open(QIODevice::WriteOnly));
+        release.close();
+        QTRY_VERIFY_WITH_TIMEOUT(!error->isHidden(), 5000);
+        QVERIFY(error->text().contains(QStringLiteral("image changed")));
+        QVERIFY(!rings->hasUsage());
+        QCOMPARE(error->actions().size(), 1);
+        QVERIFY(!action(window, "extractAction")->isEnabled());
+
+        error->actions().constFirst()->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(rings->hasUsage(), 5000);
+        QVERIFY(error->isHidden());
+        QCOMPARE(rings->totalBytes(), quint64(84));
+    }
+
     void usageRecoversAfterStatusErrorWithoutChangingTheImage()
     {
         BrowserBackend backend;
@@ -719,10 +813,7 @@ private Q_SLOTS:
             QCOMPARE(views->currentIndex(), 2);
             QCOMPARE(views->tabText(views->currentIndex()), QStringLiteral("Size Map"));
             views->setCurrentIndex(1);
-        }
-        {
-            auto settings = backend.settings();
-            QCOMPARE(settings.value(QStringLiteral("view/selected")).toString(), QStringLiteral("files"));
+            QTRY_COMPARE(backend.settings().value(QStringLiteral("view/selected")).toString(), QStringLiteral("files"));
         }
         DwarfsManagerWindow restored;
         QCOMPARE(restored.findChild<QTabWidget *>(QStringLiteral("imageViews"))->currentIndex(), 1);
@@ -847,6 +938,21 @@ private Q_SLOTS:
         auto *browser = window.findChild<ImageBrowserWidget *>();
         QVERIFY(browser);
         QTRY_VERIFY_WITH_TIMEOUT(browser->isReady(), 10000);
+        const auto folder = qEnvironmentVariable("DWARFSCTL_SCREENSHOT_FOLDER");
+        if (!folder.isEmpty()) {
+            auto *tree = browser->findChild<QTreeView *>(QStringLiteral("imageBrowserView"));
+            QVERIFY(tree);
+            auto *model = tree->model();
+            const auto matches = model->match(model->index(0, 0), Qt::DisplayRole, folder, 1, Qt::MatchExactly);
+            QCOMPARE(matches.size(), 1);
+            QVERIFY(QMetaObject::invokeMethod(tree, "doubleClicked", Q_ARG(QModelIndex, matches.constFirst())));
+            QTRY_VERIFY_WITH_TIMEOUT(browser->isReady(), 10000);
+            QCOMPARE(browser->currentDirectory(), QStringLiteral("/") + folder);
+            QVERIFY(model->rowCount() > 0);
+            tree->selectionModel()->setCurrentIndex(model->index(model->rowCount() - 1, 0),
+                QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            QVERIFY(action(window, "extractSelectedAction")->isEnabled());
+        }
         QVERIFY(window.grab().save(directory + QStringLiteral("/utility-files.png")));
         window.resize(880, 600);
         QTest::qWait(200);

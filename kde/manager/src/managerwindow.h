@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Richard Majewski
+// SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
@@ -9,6 +9,8 @@
 #include <QMainWindow>
 #include <QPointer>
 #include <QStringList>
+
+#include <functional>
 
 
 class QAction;
@@ -34,7 +36,8 @@ class DwarfsManagerWindow final : public QMainWindow {
     Q_OBJECT
 
 public:
-    explicit DwarfsManagerWindow(QWidget *parent = nullptr);
+    enum class Mode { Integrated, Standalone };
+    explicit DwarfsManagerWindow(QWidget *parent = nullptr, Mode mode = Mode::Integrated);
     void openImages(const QStringList &paths);
 
 private Q_SLOTS:
@@ -63,7 +66,9 @@ private:
     void loadFileBrowser();
     void addImage(const QString &path, bool select = true);
     void rememberImage(const QString &path);
-    QStringList rememberedImages() const;
+    void requestHistoryRefresh();
+    void startPendingHistoryWork();
+    void runHistoryWork(std::function<bool()> change = {}, std::function<void(bool)> completed = {});
     void loadStatus(const QString &path);
     void loadUsage(const QString &path);
     void showStatus(const QString &path,
@@ -103,6 +108,7 @@ private:
     QAction *m_mountAction = nullptr;
     QAction *m_browseAction = nullptr;
     QAction *m_extractAction = nullptr;
+    QAction *m_findAction = nullptr;
     QAction *m_extractSelectedAction = nullptr;
     QAction *m_verifyAction = nullptr;
     QAction *m_checksumAction = nullptr;
@@ -110,8 +116,16 @@ private:
     QAction *m_clearRecentAction = nullptr;
     QAction *m_locateAction = nullptr;
     QAction *m_showSourceAction = nullptr;
+    const bool m_standalone;
+    const bool m_usesFilePortal;
     QStringList m_sessionImages;
     QStringList m_lastHistory;
+    QStringList m_pendingRemember;
+    QString m_pendingHistorySelection;
+    QString m_pendingView;
+    bool m_historyReady = false;
+    bool m_historyBusy = false;
+    bool m_historyRefreshPending = false;
     QWidget *m_unavailablePage = nullptr;
     QLabel *m_unavailableTitle = nullptr;
     QLabel *m_unavailableMessage = nullptr;

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Richard Majewski
+# SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.24)
@@ -82,12 +82,25 @@ target_link_libraries(dwarfsctl-manager-ui PUBLIC
 
 qt_add_executable(dwarfsctl-manager src/main.cpp)
 target_link_libraries(dwarfsctl-manager PRIVATE dwarfsctl-manager-ui KF6::IconThemes)
+qt_add_resources(dwarfsctl-manager "utility-branding"
+    PREFIX "/dwarfsctl/branding"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/../tray/resources"
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/../tray/resources/dwarfsctl-app.svg"
+)
 target_compile_definitions(dwarfsctl-manager PRIVATE
     DWARFSCTL_MANAGER_VERSION="${DWARFSCTL_MANAGER_VERSION}")
 
 install(TARGETS dwarfsctl-manager RUNTIME DESTINATION ${KDE_INSTALL_BINDIR})
+
+# KDE release tooling provides one gettext catalog for the desktop apps.
+if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../po" AND NOT KF_SKIP_PO_PROCESSING)
+    find_package(Gettext REQUIRED)
+    ki18n_install("${CMAKE_CURRENT_SOURCE_DIR}/../../po")
+endif()
 install(FILES org.quest.entropy.dwarfsctl.Manager.desktop
     DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES org.quest.entropy.dwarfsctl.Manager.metainfo.xml
+    DESTINATION ${KDE_INSTALL_METAINFODIR})
 
 option(BUILD_TESTING "Build the test suite" ON)
 if(BUILD_TESTING)

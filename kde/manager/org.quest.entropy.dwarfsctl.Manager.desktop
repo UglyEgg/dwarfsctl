@@ -7,5 +7,4 @@ Exec=dwarfsctl-manager %F
 Icon=dwarfsctl
 Terminal=false
 Categories=Qt;KDE;Utility;FileTools;
-MimeType=application/x-dwarfs;application/x-dwarfs-image;
 StartupNotify=true
