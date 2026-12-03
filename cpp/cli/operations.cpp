@@ -55,7 +55,8 @@ public:
     struct stat info {};
     if (fd >= 0 && (::fstat(fd, &info) != 0 || info.st_uid != ::geteuid() ||
         (info.st_mode & 0777) != 0700 ||
-        (!(info.st_mode & S_ISVTX) && !dwarfsctl::validPreviewMarker(fd)) ||
+        (dwarfsctl::hasPreviewMarker(fd) ? !dwarfsctl::validPreviewMarker(fd)
+                                         : !(info.st_mode & S_ISVTX)) ||
         ::flock(fd, mode | LOCK_NB) != 0)) {
       ::close(fd);
       fd = -1;
