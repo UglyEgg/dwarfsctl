@@ -1,0 +1,25 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Used only by AppImage launchers; never evaluate saved environment values.
+set -eu
+restore() {
+    if [ "$3" = x ]; then export "$1=$2"; else unset "$1"; fi
+}
+restore LD_LIBRARY_PATH "${DWARFSCTL_HOST_LD_LIBRARY_PATH-}" "${DWARFSCTL_HOST_LD_LIBRARY_PATH_SET-}"
+restore XDG_DATA_DIRS "${DWARFSCTL_HOST_XDG_DATA_DIRS-}" "${DWARFSCTL_HOST_XDG_DATA_DIRS_SET-}"
+restore XDG_CONFIG_HOME "${DWARFSCTL_HOST_XDG_CONFIG_HOME-}" "${DWARFSCTL_HOST_XDG_CONFIG_HOME_SET-}"
+restore QT_QPA_PLATFORM "${DWARFSCTL_HOST_QT_QPA_PLATFORM-}" "${DWARFSCTL_HOST_QT_QPA_PLATFORM_SET-}"
+restore QT_QPA_PLATFORMTHEME "${DWARFSCTL_HOST_QT_QPA_PLATFORMTHEME-}" "${DWARFSCTL_HOST_QT_QPA_PLATFORMTHEME_SET-}"
+export PATH="$DWARFSCTL_HOST_PATH"
+unset DWARFSCTL_HOST_LD_LIBRARY_PATH DWARFSCTL_HOST_LD_LIBRARY_PATH_SET
+unset DWARFSCTL_HOST_XDG_DATA_DIRS DWARFSCTL_HOST_XDG_DATA_DIRS_SET
+unset DWARFSCTL_HOST_XDG_CONFIG_HOME DWARFSCTL_HOST_XDG_CONFIG_HOME_SET
+unset DWARFSCTL_HOST_QT_QPA_PLATFORM DWARFSCTL_HOST_QT_QPA_PLATFORM_SET
+unset DWARFSCTL_HOST_QT_QPA_PLATFORMTHEME DWARFSCTL_HOST_QT_QPA_PLATFORMTHEME_SET
+unset DWARFSCTL_HOST_PATH DWARFSCTL_BIN DWARFSCTL_ENGINE
+case "${0##*/}" in
+    kde-open) exec /usr/bin/kde-open "$@" ;;
+    xdg-open) exec /usr/bin/xdg-open "$@" ;;
+    *) echo "Unknown host launcher" >&2; exit 2 ;;
+esac

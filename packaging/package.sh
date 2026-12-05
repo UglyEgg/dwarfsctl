@@ -39,8 +39,8 @@ chown -R root:root %{buildroot}
 %config(noreplace) /etc/dwarfs-dolphin/config.toml
 /etc/xdg/autostart/dwarfsctl-tray.desktop
 %changelog
-* Thu Dec 03 2026 Richard Majewski <uglyegg@entropy.quest> - $version-1
-- Add image search and improve desktop lifecycle and file-operation reliability.
+* Fri Dec 04 2026 Richard Majewski <uglyegg@entropy.quest> - $version-1
+- Improve Dolphin recovery, native thumbnails and portal folder selection.
 * Sat Nov 14 2026 UglyEgg <uglyegg@users.noreply.github.com> - 0.13.0-1
 - First public release.
 SPEC

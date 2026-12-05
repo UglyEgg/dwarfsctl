@@ -480,12 +480,12 @@ QList<QAction *> DwarfsFileItemActionPlugin::actions(const KFileItemListProperti
     // opening a context menu.
     auto *mounts = dwarfsplugin::MountsCache::instance();
     mounts->ensureStarted();
-    const QString currentMountpoint = mounts->mountpointForImage(imagePath);
-    const bool mounted = !currentMountpoint.isEmpty();
 
     QAction *openAction = new QAction(QIcon::fromTheme(QStringLiteral("document-open-folder")), i18n("Open Mounted Volume"), menu);
     openAction->setIconVisibleInMenu(true);
-    QObject::connect(openAction, &QAction::triggered, parentWidget, [mountpoint = currentMountpoint]() {
+    openAction->setObjectName(QStringLiteral("openMountedImageAction"));
+    QObject::connect(openAction, &QAction::triggered, parentWidget, [mounts, imagePath]() {
+        const QString mountpoint = mounts->mountpointForImage(imagePath);
         if (!mountpoint.isEmpty()) {
             QDesktopServices::openUrl(QUrl::fromLocalFile(mountpoint));
         }
@@ -539,6 +539,7 @@ QList<QAction *> DwarfsFileItemActionPlugin::actions(const KFileItemListProperti
     // Mount
     QAction *mountAction = new QAction(QIcon::fromTheme(QStringLiteral("media-mount")), i18n("Mount and Open"), menu);
     mountAction->setIconVisibleInMenu(true);
+    mountAction->setObjectName(QStringLiteral("mountImageAction"));
     QObject::connect(mountAction, &QAction::triggered, parentWidget, [parentWidget, imagePath, imageName]() {
         runTrayAgentJob(parentWidget,
                        i18n("Mount and Open %1", imageName),
@@ -551,13 +552,13 @@ QList<QAction *> DwarfsFileItemActionPlugin::actions(const KFileItemListProperti
     // Unmount
     QAction *unmountAction = new QAction(QIcon::fromTheme(QStringLiteral("media-eject")), i18n("Unmount"), menu);
     unmountAction->setIconVisibleInMenu(true);
+    unmountAction->setObjectName(QStringLiteral("unmountImageAction"));
     QObject::connect(unmountAction, &QAction::triggered, parentWidget,
-                     [parentWidget, imagePath, imageName, currentMountpoint]() {
-        const bool haveMountpoint = !currentMountpoint.isEmpty();
-        const QString method = haveMountpoint ? QStringLiteral("UnmountByMountpoint")
-                                              : QStringLiteral("UnmountByImage");
-        const QList<QVariant> args = haveMountpoint ? QList<QVariant>{currentMountpoint}
-                                                    : QList<QVariant>{imagePath};
+                     [parentWidget, imagePath, imageName]() {
+        // Resolve the selected image at the authority when the action runs;
+        // never retain a mountpoint from construction of a long-lived menu.
+        const QString method = QStringLiteral("UnmountByImage");
+        const QList<QVariant> args{imagePath};
 
         runTrayAgentJob(parentWidget,
                        i18n("Unmount %1", imageName),
@@ -567,13 +568,12 @@ QList<QAction *> DwarfsFileItemActionPlugin::actions(const KFileItemListProperti
                        [](const dwarfsplugin::Envelope &) {});
     });
 
-    // Put the task the user came for first, and keep diagnostic tools later.
-    if (mounted) {
-        menu->addAction(openAction);
-        menu->addAction(unmountAction);
-    } else {
-        menu->addAction(mountAction);
-    }
+    // Keep the same action objects while an open menu follows live state.
+    // Unknown is not unmounted. An explicit Open Image can still activate a
+    // missing tray, but must not claim that mounting is necessary.
+    menu->addAction(openAction);
+    menu->addAction(unmountAction);
+    menu->addAction(mountAction);
 
     menu->addAction(extractAction);
     menu->addSeparator();
@@ -581,6 +581,30 @@ QList<QAction *> DwarfsFileItemActionPlugin::actions(const KFileItemListProperti
     menu->addAction(checksumAction);
 
     prepareMenu(menu);
+    // Insert this passive status after readiness captures executable actions.
+    auto *mountStatus = new QAction(i18n("Checking mount state…"), menu);
+    mountStatus->setObjectName(QStringLiteral("mountStateStatus"));
+    mountStatus->setEnabled(false);
+    menu->insertAction(openAction, mountStatus);
+    const auto updateMountActions = [mounts, imagePath,
+        open = QPointer<QAction>(openAction), unmount = QPointer<QAction>(unmountAction),
+        mount = QPointer<QAction>(mountAction), status = QPointer<QAction>(mountStatus)] {
+        // Dolphin may clear a menu before its asynchronous snapshot returns.
+        if (!open || !unmount || !mount || !status) return;
+        const bool known = mounts->isKnown();
+        const bool mounted = known && mounts->hasImage(imagePath);
+        open->setVisible(mounted);
+        unmount->setVisible(mounted);
+        mount->setText(known ? i18n("Mount and Open") : i18n("Open Image"));
+        mount->setVisible(!mounted);
+        status->setVisible(!known);
+    };
+    QObject::connect(mounts, &dwarfsplugin::MountsCache::mountsChanged, rootAction, updateMountActions);
+    QObject::connect(menu, &QMenu::aboutToShow, rootAction, [mounts, updateMountActions] {
+        mounts->ensureStarted();
+        updateMountActions();
+    });
+    updateMountActions();
     return {rootAction};
 }
 

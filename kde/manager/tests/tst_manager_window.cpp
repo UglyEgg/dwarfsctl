@@ -130,6 +130,8 @@ elif command=='usage':
 else:
     if command=='status' and sys.argv[2].endswith('/delayed.dwarfs'): time.sleep(0.35)
     details=dict(mounted=False)
+    if command=='status' and Path(sys.argv[0]+'.mountpoint').exists():
+        details.update(mounted=True,mountpoint=Path(sys.argv[0]+'.mountpoint').read_text())
 print(json.dumps(dict(ok=True,command=command,details=details)))
 )PY");
         backend.close();
@@ -262,6 +264,81 @@ private Q_SLOTS:
         setCachedMounts();
         if (m_originalConfig.isNull()) qunsetenv("XDG_CONFIG_HOME"); else qputenv("XDG_CONFIG_HOME", m_originalConfig);
         m_testConfig.reset();
+    }
+
+    void dolphinHandoff_data()
+    {
+        QTest::addColumn<bool>("mounted");
+        QTest::newRow("unmounted-custom-scheme") << false;
+        QTest::newRow("mounted-local-folder") << true;
+    }
+    void dolphinHandoff()
+    {
+        QFETCH(bool, mounted);
+        BrowserBackend backend;
+        QVERIFY(backend.prepare());
+        const auto oldPath = qgetenv("PATH");
+        const auto restore = qScopeGuard([oldPath] { qputenv("PATH", oldPath); });
+        QFile dolphin(backend.directory.filePath(QStringLiteral("dolphin")));
+        QVERIFY(dolphin.open(QIODevice::WriteOnly));
+        dolphin.write(R"PY(#!/usr/bin/python3
+import json,sys
+from pathlib import Path
+Path(sys.argv[0]).with_suffix('.json').write_text(json.dumps(sys.argv[1:]))
+)PY");
+        dolphin.close();
+        QVERIFY(dolphin.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        QByteArray testPath = backend.directory.path().toUtf8();
+        testPath.append(':');
+        testPath.append(oldPath);
+        qputenv("PATH", testPath);
+        const auto image = backend.image(QStringLiteral("quoted ' Ω;$(touch surprise).dwarfs"));
+        DwarfsManagerWindow window;
+        window.openImages({image});
+        auto *browse = action(window, "browseAction");
+        QTRY_VERIFY_WITH_TIMEOUT(browse->isEnabled(), 5000);
+        QUrl expected;
+        if (mounted) {
+            const auto mountpoint = backend.directory.filePath(QStringLiteral("mounted ' Ω"));
+            QVERIFY(QDir().mkpath(mountpoint));
+            QFile state(backend.directory.filePath(QStringLiteral("backend.mountpoint")));
+            QVERIFY(state.open(QIODevice::WriteOnly));
+            state.write(mountpoint.toUtf8()); state.close();
+            setCachedMounts(image, mountpoint);
+            QTRY_VERIFY(browse->isEnabled() && browse->text() == QStringLiteral("Open Mounted Folder"));
+            expected = QUrl::fromLocalFile(mountpoint);
+        } else {
+            expected.setScheme(QStringLiteral("dwarfs"));
+            expected.setPath(image, QUrl::DecodedMode);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(browse->isEnabled(), 5000);
+        browse->trigger();
+        const auto receipt = backend.directory.filePath(QStringLiteral("dolphin.json"));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(receipt), 5000);
+        QFile result(receipt);
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(result.readAll()).array(),
+            QJsonArray({expected.toString(QUrl::FullyEncoded)}));
+        QVERIFY(!QFileInfo::exists(backend.directory.filePath(QStringLiteral("surprise"))));
+    }
+    void missingDolphinReportsLaunchFailure()
+    {
+        BrowserBackend backend;
+        QVERIFY(backend.prepare());
+        const auto image = backend.image(QStringLiteral("launch-error.dwarfs"));
+        DwarfsManagerWindow window;
+        window.openImages({image});
+        auto *browse = action(window, "browseAction");
+        QTRY_VERIFY_WITH_TIMEOUT(browse->isEnabled(), 5000);
+        const auto oldPath = qgetenv("PATH");
+        const auto restore = qScopeGuard([oldPath] { qputenv("PATH", oldPath); });
+        qputenv("PATH", backend.directory.path().toUtf8());
+        browse->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(([&window] {
+            for (auto *message : window.findChildren<KMessageWidget *>())
+                if (!message->isHidden() && message->text().contains(QStringLiteral("Could not open Dolphin"))) return true;
+            return false;
+        })(), 5000);
     }
 
     void exposesPrimarySurfaces()

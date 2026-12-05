@@ -20,6 +20,48 @@
 class BuildRecommendationTest : public QObject {
     Q_OBJECT
 private Q_SLOTS:
+    void nativeFolderPath_data()
+    {
+        QTest::addColumn<bool>("trailingSlash");
+        QTest::addColumn<bool>("portal");
+        QTest::newRow("standalone-clean") << false << false;
+        QTest::newRow("standalone-trailing-slash") << true << false;
+        QTest::newRow("portal-clean") << false << true;
+        QTest::newRow("portal-trailing-slash") << true << true;
+    }
+    void nativeFolderPath()
+    {
+        QFETCH(bool, trailingSlash);
+        QFETCH(bool, portal);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString basename = QFileInfo(directory.path()).fileName();
+        bool inspected = false, nameCorrect = false, locationCorrect = false, headingCorrect = false;
+        QTimer::singleShot(0, this, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto *output = dialog->findChild<QLineEdit *>(QStringLiteral("buildOutput"));
+            auto *destination = dialog->findChild<QLabel *>(QStringLiteral("buildDestination"));
+            inspected = output && destination;
+            if (inspected) {
+                nameCorrect = output->text() == basename + QStringLiteral(".dwarfs");
+                locationCorrect = portal
+                    ? destination->text() == QStringLiteral("Choose a folder to save the image.")
+                    : destination->text() == QStringLiteral("Location: ") + QFileInfo(directory.path()).dir().absolutePath();
+                for (auto *label : dialog->findChildren<QLabel *>())
+                    if (label->text() == basename) headingCorrect = true;
+            }
+            dialog->reject();
+        });
+        const auto mode = portal ? dwarfsplugin::BuildDialogMode::Portal : dwarfsplugin::BuildDialogMode::Standalone;
+        const auto result = dwarfsplugin::promptBuildOptions(nullptr,
+            directory.path() + (trailingSlash ? QStringLiteral("/") : QString{}), mode);
+        QVERIFY(!result.accepted);
+        QVERIFY(inspected);
+        QVERIFY2(nameCorrect, "Folder picker paths must keep the source basename in the proposed image name");
+        QVERIFY2(locationCorrect, "Output location must retain normal standalone or portal semantics");
+        QVERIFY2(headingCorrect, "Source heading must retain the selected folder name");
+    }
     void initTestCase() { KLocalizedString::setApplicationDomain("dwarfsctl"); }
     void delayedFailuresKeepDraftAndRetry_data()
     {

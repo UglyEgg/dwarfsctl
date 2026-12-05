@@ -2,6 +2,22 @@
 
 This file records release changes.
 
+## 1.1.0
+
+- Open images directly in Dolphin from Utility, including paths with spaces or
+  non-ASCII characters, and show launch failures in the window.
+- Keep an open Dolphin image menu in sync when the tray restarts or recovers
+  mount state. Resolve mount actions when clicked.
+- Add a native Dolphin thumbnail provider for consistent DwarFS image previews.
+- Use KDE's portal folder picker in AppImage so it shares Dolphin's Places, and
+  preserve the selected folder name when the picker returns a trailing slash.
+- Keep AppImage libraries out of host programs when opening extracted folders
+  and web links.
+- Add an exact-image KDE Linux companion preview with authenticated installation,
+  future-image staging, update-readiness checks and explicit OS rollback.
+  Compatibility depends on a separately qualified companion for the OS image.
+- Fedora ARM64 remains a preview pending native Plasma verification.
+
 ## 1.0.0
 
 - Support measured creation previews in Flatpak document-portal folders while

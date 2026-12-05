@@ -8,4 +8,16 @@ case "${1:-}" in
         exec "$appdir/usr/libexec/dwarfsctl-appimage-desktop" "$1" "$appdir/usr"
         ;;
 esac
+# Host launchers must receive the user's original environment, rather than the
+# libraries and settings selected for this AppImage.
+export DWARFSCTL_HOST_LD_LIBRARY_PATH_SET="${LD_LIBRARY_PATH+x}" DWARFSCTL_HOST_LD_LIBRARY_PATH="${LD_LIBRARY_PATH-}"
+export DWARFSCTL_HOST_XDG_DATA_DIRS_SET="${XDG_DATA_DIRS+x}" DWARFSCTL_HOST_XDG_DATA_DIRS="${XDG_DATA_DIRS-}"
+export DWARFSCTL_HOST_XDG_CONFIG_HOME_SET="${XDG_CONFIG_HOME+x}" DWARFSCTL_HOST_XDG_CONFIG_HOME="${XDG_CONFIG_HOME-}"
+export DWARFSCTL_HOST_QT_QPA_PLATFORM_SET="${QT_QPA_PLATFORM+x}" DWARFSCTL_HOST_QT_QPA_PLATFORM="${QT_QPA_PLATFORM-}"
+export DWARFSCTL_HOST_QT_QPA_PLATFORMTHEME_SET="${QT_QPA_PLATFORMTHEME+x}" DWARFSCTL_HOST_QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME-}"
+export DWARFSCTL_HOST_PATH="$PATH"
+export PATH="$appdir/usr/libexec/host-openers:$PATH"
+# Let the desktop provide file pickers instead of loading host theme plugins
+# into the bundled Qt runtime. On Plasma this uses KDE's picker and Places.
+export QT_QPA_PLATFORMTHEME=xdgdesktopportal
 exec "$appdir/usr/bin/dwarfsctl-utility" "$@"

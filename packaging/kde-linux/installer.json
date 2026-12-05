@@ -1,0 +1,18 @@
+{
+  "app": "dwarfsctl-companion-installer",
+  "files": {
+    "coordination.py": "068d6ba3a8c5c019b2e25c32026d8cc3a73d39a276fc7e5b2395a4cc5752974c",
+    "install.sh": "b6a40a7f8ff669d2ca47817c5dd084f29a5d8b94e2dd7905003176482486f5eb",
+    "manager.py": "2575fd666381fe63e2400287a6c0192fa32156572358a897322bd0634d9f763a",
+    "release-key.asc": "9dd3955a9632fa40b736227d3b45fc811ed61a39ccf947e2d8dbf07ed18b6cc3",
+    "session.py": "fbb6adaa2d7649c27ca478b5ae8146130bbe006c305ad49261fbe7bcefc040a7",
+    "trust.py": "7787d3757bb86198a2898df38559bec11ee76bae38a550c98b590b250afe92af",
+    "updates.py": "772fae3c9af9a46bbf2bee6a5b2160bef730fb92e08f50f221113018f25e9310"
+  },
+  "predecessors": [
+    "638676fa031b11f70bef7a89099f9c35a60d5004454bd71d4577b0c1a4e4e0f0"
+  ],
+  "revision": 2,
+  "schema": 1,
+  "signer": "60C38F37374C2B51BE7CA8CC698CE0575AED79AA"
+}

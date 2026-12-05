@@ -72,7 +72,7 @@ install it with the distribution package manager:
 # Fedora
 sudo dnf install ./dwarfs-dolphin-*.rpm
 
-# Debian or Ubuntu
+# Debian, Ubuntu or KDE neon
 sudo apt install ./dwarfs-dolphin_*.deb
 
 # Arch Linux
@@ -81,6 +81,17 @@ sudo pacman -U ./dwarfs-dolphin-*.pkg.tar.zst
 
 Log out and back in after the first installation so Plasma and Dolphin discover
 every component. Package upgrades normally need only a Dolphin and tray restart.
+
+KDE neon uses a single native `.deb` containing both Utility and the full Dolphin
+integration. Flatpak or AppImage is optional; neither is required alongside it.
+
+KDE Linux is a different, image-based system and cannot install that `.deb`.
+Its native companion is an **exact-image preview**: use only a companion
+explicitly qualified for your OS image. An unmatched OS image pauses native
+integration without blocking startup. See the
+[KDE Linux installation guide](https://dwfs.entropy.quest/kde-linux/).
+The companion includes the native Utility as well as the Dolphin and Plasma
+integration; a separate Flatpak or AppImage is optional.
 
 ### Standalone Utility
 
@@ -94,7 +105,7 @@ Download the bundle from the release page. For Flatpak, first configure
 [Flathub](https://flathub.org/setup), then install the downloaded file:
 
 ```sh
-flatpak install --user ./DwarFS-Utility-1.0.0-x86_64.flatpak
+flatpak install --user ./DwarFS-Utility-1.1.0-x86_64.flatpak
 flatpak run org.quest.entropy.dwarfsctl.Utility
 ```
 
@@ -102,16 +113,19 @@ For AppImage, make the file executable and run it. It requires FUSE support;
 if that is unavailable, use the extract-and-run option:
 
 ```sh
-chmod +x ./DwarFS-Utility-1.0.0-x86_64.AppImage
-./DwarFS-Utility-1.0.0-x86_64.AppImage
+chmod +x ./DwarFS-Utility-1.1.0-x86_64.AppImage
+./DwarFS-Utility-1.1.0-x86_64.AppImage
 # Without FUSE:
-./DwarFS-Utility-1.0.0-x86_64.AppImage --appimage-extract-and-run
+./DwarFS-Utility-1.1.0-x86_64.AppImage --appimage-extract-and-run
 ```
 
 To add its launcher and task icon, run the AppImage with `--install-desktop`
 from the location where you plan to keep it. Use `--remove-desktop` to remove
 that launcher. See the [packaging guide](packaging/README.md#standalone-utility-packages)
 for build and source details.
+
+On KDE, AppImage uses the desktop's portal file picker and its Places bookmarks.
+If the portal is unavailable at startup, Qt falls back to its basic picker.
 
 ## Use it
 
