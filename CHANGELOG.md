@@ -16,6 +16,8 @@ This file records release changes.
 - Add an exact-image KDE Linux companion preview with authenticated installation,
   future-image staging, update-readiness checks and explicit OS rollback.
   Compatibility depends on a separately qualified companion for the OS image.
+- Restrict KDE Linux administrator-operation locks to root, including locks
+  created by earlier installer candidates.
 - Fedora ARM64 remains a preview pending native Plasma verification.
 
 ## 1.0.0

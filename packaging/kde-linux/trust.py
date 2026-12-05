@@ -137,9 +137,29 @@ def fsync_directory(path):
         os.close(fd)
 
 
-def safe_registry():
-    require(not BASE.is_symlink() and BASE.is_dir() and BASE.stat().st_uid == 0 and
-            BASE.stat().st_mode & 0o022 == 0, 'Unsafe root installer registry')
+def safe_registry(base=None):
+    base = BASE if base is None else base
+    require(not base.is_symlink() and base.is_dir() and base.stat().st_uid == 0 and
+            base.stat().st_mode & 0o022 == 0, 'Unsafe root installer registry')
+
+
+
+def root_lock(base=None):
+    """Keep the administrator operation lock inaccessible to ordinary users."""
+    require(os.geteuid() == 0, 'Administrator authentication is required')
+    base = BASE if base is None else base
+    safe_registry(base)
+    fd = os.open(base / 'lock', os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1,
+                'Unsafe installer lock')
+        # Also tighten a lock created by a previous controller.
+        os.fchmod(fd, 0o600)
+        return os.fdopen(fd, 'a')
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 def migrate_controls(source):
@@ -157,8 +177,7 @@ def migrate_controls(source):
     history = BASE / 'control-history'
     require(not history.is_symlink(), 'Unsafe controller history')
     history.mkdir(mode=0o700, exist_ok=True)
-    lockfd = os.open(BASE/'lock', os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
-    with os.fdopen(lockfd, 'a') as lock:
+    with root_lock() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         old, _ = inventory(control, allow_legacy=True)
         old_id = hashlib.sha256(old['installer.json']).hexdigest()

@@ -537,7 +537,7 @@ def main():
             BASE.mkdir(mode=0o755, parents=True, exist_ok=True)
             if args.command == 'notify-os':
                 module('coordination').serve(context()); return 0
-            with (BASE / 'lock').open('a') as lock:
+            with trust.root_lock(BASE) as lock:
                 try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     if args.command == 'reconcile-os': return 0
