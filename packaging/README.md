@@ -107,6 +107,8 @@ archive supplies the portable build recipes. The AppDir records bundled Debian
 package and source versions in `usr/share/licenses/dwarfsctl/portable-debian-sources.tsv`.
 Include both bundles and all corresponding sources in the signed release manifest.
 
+The AppImage uses KDE's portal folder picker. Host URL launchers receive the original host library and configuration environment, keeping bundled Qt libraries out of Dolphin and the web browser. The standalone Flatpak uses its desktop portals.
+
 ## KDE neon
 
 The `neon` target builds against KDE neon User Edition on its
@@ -124,3 +126,67 @@ When fmt from the base system is too old, the build links a checksummed fmt
 12.1.0 statically and includes its corresponding source and license.
 Container installation checks and desktop acceptance are separate gates.
 Qualify on a clean neon User Edition Plasma session before each release. Testing and Unstable editions require their own qualification.
+
+## KDE Linux companion preview
+
+KDE Linux uses immutable OS images rather than Debian packages. The companion
+contains the native app and Dolphin integration built for one exact OS image
+and architecture; a `.deb`, Flatpak or AppImage cannot install those host plugins.
+Flatpak and AppImage still provide the standalone Utility.
+
+The product installer lives in `packaging/kde-linux/`. Release archives include
+its [installation and verification instructions](kde-linux/INSTALL.txt).
+The user-facing guide is at <https://dwfs.entropy.quest/kde-linux/>.
+
+A release archive bundles the native app and integration for the qualified OS
+images; it is not an add-on that requires the standalone Flatpak.
+
+It requires a separately
+signed, qualified payload and catalog for the target OS image. Source availability
+alone does not establish compatibility with an arbitrary KDE Linux image. The
+initial preview profile is testing x86-64 with the observed single-layer versioned
+configuration layout. Other images and layouts need qualification.
+
+Authenticate a delivered installer archive and its checksum manifest against the
+independently trusted existing release key **before** extracting or executing it.
+After extraction, check its signed controller inventory. A key included in a
+download does not authenticate itself. Fresh installation uses the verified
+`install.sh bootstrap`; migration accepts only named signed predecessors and an
+unchanged release certificate.
+
+Companion downloads run as the normal user over HTTPS. Administrator approval is
+required to stage them; the root installer verifies a private snapshot, signatures,
+exact target and replay counters. Staging does not change running libraries.
+Activation happens at boot. Missing or damaged integration pauses without blocking
+the OS; removal stays disabled until an explicit reinstall.
+
+For a qualified future OS, the downloader's `--image VERSION --with-fallback`
+prepares both target and running-image fallback. `install.sh coordinate-os CACHE
+--image VERSION` verifies both, delegates OS acquisition to the installed normally
+verifying `systemd-sysupdate`, checks startup configuration and selects the target
+for the next boot. It does not reboot. `install.sh os-rollback` validates and
+selects the recorded fallback for one boot; it preserves replay history and the
+OS's persistent default boot policy.
+
+The native completion hook and bounded timer report readiness only: no download,
+reboot or boot selection. Ordinary Discover OS updates remain independent.
+An OS update without a matching qualified companion may temporarily pause
+native integration. The delivery guide accompanying a qualified build gives its
+exact compatibility, authenticated origin and catalog-expiry instructions.
+
+The assembly recipes are included alongside the installer. Run them against a
+native staging tree built on the exact target image, using a new output directory:
+
+```sh
+python3 packaging/kde-linux/stage.py --payload /absolute/native-stage \
+  --os-release /usr/lib/os-release --qt-plugins /usr/lib/qt6/plugins \
+  --output /absolute/new/extension
+python3 packaging/kde-linux/bundle.py --payload /absolute/new/extension \
+  --version "$(cat VERSION)" --revision BUILD_REVISION \
+  --output /absolute/new/bundle
+```
+
+Assembly does not grant compatibility or publish a build. Qualification and
+release-key signing are separate gates; the installer accepts only authenticated
+inputs. Staging records are excluded from the installed bundle, and the signed
+manifest records the explicit application version.

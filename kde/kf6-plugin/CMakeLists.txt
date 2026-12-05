@@ -359,3 +359,15 @@ if(BUILD_TESTING)
     add_test(NAME tst_backendquery COMMAND tst_backendquery)
     set_tests_properties(tst_backendquery PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
 endif()
+
+if(BUILD_TESTING)
+    add_executable(tst_actionmountstate tests/tst_actionmountstate.cpp)
+    target_include_directories(tst_actionmountstate PRIVATE src ../common)
+    target_link_libraries(tst_actionmountstate PRIVATE Qt6::Widgets Qt6::DBus Qt6::Test KF6::KIOWidgets KF6::CoreAddons)
+    target_compile_definitions(tst_actionmountstate PRIVATE DWARFSCTL_ACTION_PLUGIN="$<TARGET_FILE:dwarfsfileitemactionplugin>")
+    add_dependencies(tst_actionmountstate dwarfsfileitemactionplugin)
+    add_test(NAME tst_actionmountstate COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:tst_actionmountstate>)
+    set_tests_properties(tst_actionmountstate PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DWARFSCTL_TEST_PRIVATE_BUS=1;XDG_DATA_HOME=${TEST_XDG_DATA_HOME}"
+        TIMEOUT 15)
+endif()

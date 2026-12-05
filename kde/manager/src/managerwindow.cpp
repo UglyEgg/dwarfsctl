@@ -71,6 +71,7 @@
 #include <KLocalizedString>
 #include <KMessageWidget>
 #include <KIO/OpenUrlJob>
+#include <KIO/CommandLauncherJob>
 #include <KIO/OpenFileManagerWindowJob>
 
 namespace {
@@ -1215,14 +1216,28 @@ void DwarfsManagerWindow::browseImage()
     if (!m_browseAction->isEnabled()) return;
     const QString image = currentImage();
     if (image.isEmpty()) return;
-    if (m_currentStatus.mounted && !m_currentStatus.mountpoint.isEmpty()) {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(m_currentStatus.mountpoint));
-        return;
-    }
     QUrl url;
-    url.setScheme(QStringLiteral("dwarfs"));
-    url.setPath(image, QUrl::DecodedMode);
-    QDesktopServices::openUrl(url);
+    if (m_currentStatus.mounted && !m_currentStatus.mountpoint.isEmpty()) {
+        url = QUrl::fromLocalFile(m_currentStatus.mountpoint);
+    } else {
+        url.setScheme(QStringLiteral("dwarfs"));
+        url.setPath(image, QUrl::DecodedMode);
+    }
+    // This action promises Dolphin, including its native KIO worker. Routing a
+    // custom scheme through the desktop portal instead asks for a URL handler.
+    // The argv constructor preserves URLs without shell interpretation.
+    auto *job = new KIO::CommandLauncherJob(QStringLiteral("dolphin"),
+        QStringList{url.toString(QUrl::FullyEncoded)}, this);
+    job->setDesktopName(QStringLiteral("org.kde.dolphin"));
+    KJobWidgets::setWindow(job, this);
+    connect(job, &KJob::result, this, [this, job] {
+        if (job->error()) {
+            m_error->setMessageType(KMessageWidget::Error);
+            m_error->setText(i18n("Could not open Dolphin: %1", job->errorText()));
+            m_error->show();
+        }
+    });
+    job->start();
 }
 
 void DwarfsManagerWindow::loadFileBrowser()

@@ -74,7 +74,8 @@ else:
         QCOMPARE(actions.size(), 1);
         auto *menu = actions.first()->menu();
         QVERIFY(menu);
-        auto *mount = menu->actions().first();
+        auto *mount = menu->findChild<QAction *>(QStringLiteral("mountImageAction"));
+        QVERIFY(mount);
         auto *status = menu->actions().at(menu->actions().size() - 2);
         auto *retry = menu->actions().last();
         QVERIFY(!mount->isEnabled());
@@ -102,7 +103,7 @@ else:
         const auto reopened = plugin->actions(selection, &parent);
         auto *newMenu = reopened.first()->menu();
         QTRY_VERIFY_WITH_TIMEOUT(newMenu->actions().last()->isVisible(), 3000);
-        QVERIFY(!newMenu->actions().first()->isEnabled());
+        QVERIFY(!newMenu->findChild<QAction *>(QStringLiteral("mountImageAction"))->isEnabled());
         QFile calls(directory.filePath(QStringLiteral("calls")));
         QVERIFY(calls.open(QIODevice::ReadOnly));
         QCOMPARE(calls.readAll().count('\n'), 3);

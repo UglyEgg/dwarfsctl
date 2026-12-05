@@ -119,7 +119,7 @@ BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir, 
     auto *root = new QVBoxLayout(&dialog);
     root->setContentsMargins(dwarfsctl_kde::contentMargins(&dialog));
     root->setSpacing(dwarfsctl_kde::layoutSpacing(&dialog));
-    const QFileInfo sourceInfo(sourceDir);
+    const QFileInfo sourceInfo(QDir::cleanPath(sourceDir));
     auto *header = new QWidget(&dialog);
     auto *headerLayout = new QHBoxLayout(header);
     headerLayout->setContentsMargins(0, 0, 0, 0);

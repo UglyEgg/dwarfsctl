@@ -164,3 +164,16 @@ path = [
 precedence = "aggregate"
 SPDX-FileCopyrightText = ["Marcus Holland-Moritz", "2026 Richard Majewski <uglyegg@entropy.quest>"]
 SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["kde/thumbnailer/src/dwarfsthumbnail.json.in"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Richard Majewski <uglyegg@entropy.quest>"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# KDE Linux companion installer and authenticated metadata.
+[[annotations]]
+path = ["packaging/kde-linux/*.py", "packaging/kde-linux/*.sh", "packaging/kde-linux/*.asc", "packaging/kde-linux/*.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Richard Majewski <uglyegg@entropy.quest>"
+SPDX-License-Identifier = "GPL-3.0-or-later"

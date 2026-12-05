@@ -234,7 +234,8 @@ assert set(properties_metadata['KPlugin']['MimeTypes']) == {
 assert properties_metadata['X-KDE-Protocols'] == ['file']
 print('KF6 Properties plugin discovery contract passed')
 
-thumbnail = Path('kde/thumbnailer/src/main.cpp').read_text()
+thumbnail = (Path('kde/thumbnailer/src/main.cpp').read_text()
+             + Path('kde/thumbnailer/src/thumbnailrender.cpp').read_text())
 assert 'QFont' not in thumbnail and 'drawText' not in thumbnail
 build_all = Path('packaging/build-all.sh').read_text()
 assert 'hicolor/${size}x${size}/mimetypes/dwarfsctlimage.svg' in build_all

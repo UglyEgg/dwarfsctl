@@ -1,0 +1,106 @@
+SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
+SPDX-License-Identifier: GPL-3.0-or-later
+
+DwarFSctl 1.1.0 — KDE Linux native integration preview
+
+This archive contains DwarFS Utility, the Plasma tray, mounting and Dolphin
+integration. A separate Flatpak or AppImage is optional, not required.
+It is for KDE Linux testing x86-64, not KDE neon, Debian, Ubuntu or Fedora.
+
+CHECK YOUR OS FIRST
+
+In a terminal, run:
+    . /etc/os-release
+    printf '%s\n' "$PRETTY_NAME" "$VERSION_ID"
+    uname -m
+
+This release supports only these KDE Linux testing images:
+    202612021656    x86_64
+    202612030254    x86_64
+
+Do not install a companion for a different image. Other images, channels and
+configuration layouts are not qualified. Use the standalone Utility when no
+matching native companion is available. Do not downgrade your OS to try this.
+
+VERIFY BEFORE EXTRACTING OR RUNNING ANYTHING
+
+Get the archive, its .asc signature, SHA256SUMS and SHA256SUMS.asc from the
+same DwarFSctl GitHub release. Use the existing independently authenticated
+DwarFSctl release certificate. Its full primary fingerprint is:
+    60C38F37374C2B51BE7CA8CC698CE0575AED79AA
+
+A certificate included in a download cannot authenticate itself. Confirm the
+fingerprint against the project website and repository, or a certificate you
+already trust. An isolated verification keyring avoids modifying your usual one:
+    mkdir -m 700 dwarfsctl-verification
+    gpg --homedir ./dwarfsctl-verification --import RELEASE_SIGNING_KEY.asc
+    gpg --homedir ./dwarfsctl-verification --fingerprint
+    gpg --homedir ./dwarfsctl-verification --verify SHA256SUMS.asc SHA256SUMS
+    gpg --homedir ./dwarfsctl-verification --verify \
+      dwarfsctl-kde-linux-1.1.0-x86_64.tar.gz.asc \
+      dwarfsctl-kde-linux-1.1.0-x86_64.tar.gz
+    sha256sum --check --ignore-missing SHA256SUMS
+
+Require a valid signature from the fingerprint above, and an OK checksum for
+this archive. Stop on any error. Only then extract it and enter its directory:
+    tar -xzf dwarfsctl-kde-linux-1.1.0-x86_64.tar.gz
+    cd dwarfsctl-kde-linux-1.1.0
+    python3 -I installer/trust.py check --source installer
+
+INSTALL
+
+Keep this directory so its verified installer is available for removal later.
+From that directory, as your normal user:
+    sh installer/install.sh bootstrap
+    . /etc/os-release
+    sh installer/install.sh install "bundles/$VERSION_ID"
+
+KDE asks for administrator approval. Restart the computer when convenient to
+activate the native extension. The installer does not restart it for you.
+After login, open an image in Dolphin or launch DwarFS Utility. Mounting should
+add the image to Places. Image contents remain read-only.
+
+The bundled image payloads have permanent detached release signatures; first
+installation does not depend on a still-current online update catalog.
+Readiness for a coordinated OS update additionally requires qualified update
+staging through the current signed catalog below.
+
+UPDATES
+
+The normal-user downloader uses this direct HTTPS origin:
+    https://dwfs.entropy.quest/updates/kde-linux/testing/x86-64/
+
+Choose a new download directory for each attempt:
+    python3 -I /var/lib/dwarfsctl-companion/control/updates.py \
+      --base-url https://dwfs.entropy.quest/updates/kde-linux/testing/x86-64/ \
+      --output "$HOME/dwarfsctl-update-1.1.0"
+    sh installer/install.sh update "$HOME/dwarfsctl-update-1.1.0"
+
+Administrator approval stages the authenticated matching-image payload.
+Restart when convenient to activate a changed payload. Staging does not replace
+running libraries. The updater checks signatures, exact image identity, bounded
+files and replay counters. Root does not fetch companion data from the network.
+
+Catalogs expire to prevent stale update delivery. If the catalog is expired or
+there is no qualified build for your exact image, stop and check the website.
+Do not bypass verification or edit the catalog. Existing qualified offline boot
+selection is not invalidated by catalog expiry.
+
+KDE Linux's normal OS updater remains independent. A new OS image without a
+matching qualified companion may temporarily pause native integration while
+the OS continues to start normally. This preview does not promise a build for
+every daily OS image. Consult https://dwfs.entropy.quest/kde-linux/ for supported
+images and the optional coordinated staging/rollback workflow.
+
+REMOVE
+
+Unmount images using Dolphin or Utility first. From this verified directory:
+    sh installer/install.sh remove
+
+Restart when convenient. Removal disables the native extension and its owned
+session integration; it does not delete your DwarFS images. Settings and signed
+update/rollback history are retained. An explicitly removed integration stays
+disabled until you explicitly reinstall it.
+
+The website guide and release notes describe the supported preview scope.
+This is an independent application, not an official KDE Linux system component.

@@ -14,13 +14,19 @@ version=$(cat "$repo/VERSION")
 export ARCH=x86_64 VERSION="$version" APPIMAGE_EXTRACT_AND_RUN=1
 
 install -Dm755 "$repo/packaging/portable/appimage-desktop" "$appdir/usr/libexec/dwarfsctl-appimage-desktop"
+install -Dm755 "$repo/packaging/portable/AppRun" "$appdir/AppRun"
+install -Dm755 "$repo/packaging/portable/host-open" "$appdir/usr/libexec/host-openers/kde-open"
+ln -s kde-open "$appdir/usr/libexec/host-openers/xdg-open"
 "$tools/appimagetool-x86_64.AppImage" --runtime-file "$tools/runtime-x86_64" \
+    --mksquashfs-opt -processors --mksquashfs-opt "${JOBS:-2}" \
+    --mksquashfs-opt -mem --mksquashfs-opt 256M \
     "$appdir" "$out/DwarFS-Utility-$version-x86_64.AppImage"
 
 build="$out/flatpak-build"
 flatpak build-init --arch="$ARCH" "$build" "$id" org.kde.Sdk org.kde.Platform 6.11
 cp -a "$appdir/usr/." "$build/files/"
 rm -f "$build/files/libexec/dwarfsctl-appimage-desktop"
+rm -rf "$build/files/libexec/host-openers"
 flatpak build-finish --command=dwarfsctl-utility \
     --socket=wayland --env=QT_QPA_PLATFORM=wayland \
     --env=QT_QPA_PLATFORMTHEME=xdgdesktopportal "$build"
