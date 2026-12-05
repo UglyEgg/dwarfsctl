@@ -72,4 +72,3 @@ QImage renderDwarfsThumbnail(int sizePx) {
     painter.end();
     return img;
 }
-
