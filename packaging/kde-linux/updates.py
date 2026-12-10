@@ -182,10 +182,9 @@ def prepare_transition(m, directory, image):
         for snapshot,index,entry,attestations in records:
             result=m.install(snapshot,prepared_target=entry['target'],attestations=attestations,publish=False)
             require(result['release']==entry['release'],'Prepared transition release changed')
-            history=state['images'].setdefault(entry['target']['VERSION_ID'],[])
-            history[:]=[entry['release']]+[r for r in history if r!=entry['release']]
+            m.record_release(state, entry['target']['VERSION_ID'], entry['release'])
             commit_record(state,index,entry,attestations);results[entry['target']['VERSION_ID']]=result
-        m.save(m.BASE/'catalog.json',state)
+        m.save_release_catalog(state)
         return results
 
 

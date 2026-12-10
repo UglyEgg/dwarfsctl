@@ -46,8 +46,8 @@ QColor ringColor(int index, const QPalette &palette)
 
 quint64 jsonUnsigned(const QJsonValue &value)
 {
-    return value.isDouble() && value.toDouble() > 0.0
-        ? static_cast<quint64>(value.toDouble()) : 0;
+    const qint64 number = value.toInteger();
+    return number > 0 ? static_cast<quint64>(number) : 0;
 }
 
 QString dataSize(quint64 bytes)
@@ -68,8 +68,7 @@ ElidingLabel::ElidingLabel(QWidget *parent)
 void ElidingLabel::setFullText(const QString &text)
 {
     m_fullText = text;
-    setToolTip(text);
-    setAccessibleName(text);
+    setToolTip(QStringLiteral("<qt>%1</qt>").arg(text.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br/>"))));
     setAccessibleName(text);
     updateElision();
 }

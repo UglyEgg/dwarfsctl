@@ -59,14 +59,10 @@ jobs:
           python3 tests/guards.py
       - name: Build, test and package complete C++ application
         if: needs.documentation.outputs.full_ci == 'true'
-        run: ./packaging/container-build.sh ${{ matrix.distro }}
+        run: ./packaging/container-build.sh ${{ matrix.distro }} --check-reference
       - name: Install package into a clean distribution container
         if: needs.documentation.outputs.full_ci == 'true'
         run: ./packaging/test-package.sh ${{ matrix.distro }}
-      - name: Reference image compatibility
-        if: needs.documentation.outputs.full_ci == 'true'
-        run: |
-          podman run --rm -v "$PWD:/work:Z" localhost/dwarfsctl-desktop-${{ matrix.distro }} bash tests/reader/run.sh stage/${{ matrix.distro }}/usr/bin/dwarfsctl stage/${{ matrix.distro }}/usr/libexec/dwarfsctl-engine build/test-tools
       - if: needs.documentation.outputs.full_ci == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

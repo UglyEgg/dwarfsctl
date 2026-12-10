@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core.h"
 #include <QCoreApplication>
+#include <QStringDecoder>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QProcess>
@@ -49,13 +50,27 @@ std::string hash(std::string const &s) {
 std::string resolved_path(fs::path const &p) {
   return fs::weakly_canonical(fs::absolute(p)).string();
 }
+static const char *destination_reason(int error, const char *fallback) {
+  if (error == ENOSPC || error == EDQUOT)
+    return "destination_full";
+  if (error == EACCES || error == EPERM || error == EROFS)
+    return "destination_permissions";
+  return fallback;
+}
+
 fs::path output_path(fs::path const &p) {
   // Resolve the containing directory so equivalent relative spellings share a
   // lock and staging directory, but never dereference the final component.
   // Publication must replace an output symlink itself rather than overwrite
   // the file it names.
-  auto absolute = fs::absolute(p).lexically_normal();
-  return fs::weakly_canonical(absolute.parent_path()) / absolute.filename();
+  try {
+    auto absolute = fs::absolute(p).lexically_normal();
+    return fs::weakly_canonical(absolute.parent_path()) / absolute.filename();
+  } catch (fs::filesystem_error const &error) {
+    throw Error(9, "cannot resolve destination " + p.string() + ": " + error.code().message(),
+                {{"reason", destination_reason(error.code().value(), "destination_unavailable")},
+                 {"errno", error.code().value()}, {"destination", p.string()}});
+  }
 }
 bool path_exists(fs::path const &p) {
   std::error_code ec;
@@ -75,6 +90,12 @@ fs::path runtime_mount_root() {
     run = "/run/user/" + std::to_string(getuid());
   return fs::path(run) / "dwarfs";
 }
+static std::string diagnosticText(const QByteArray &bytes) {
+  // A stateful decoder leaves an incomplete final character buffered.
+  QStringDecoder decoder(QStringDecoder::Utf8);
+  return str(decoder(QByteArrayView(bytes).first(qMin<qsizetype>(bytes.size(), 8192))));
+}
+
 Run execute(std::string const &program, std::vector<std::string> const &args,
             std::optional<fs::path> output, std::optional<fs::path> cwd) {
   cancellation_point();
@@ -102,6 +123,10 @@ Run execute(std::string const &program, std::vector<std::string> const &args,
   QByteArray capturedOutput, capturedError, pending;
   qint64 outputBytes = 0, errorBytes = 0;
   constexpr qsizetype diagnosticLimit = 64 * 1024;
+  // Allow large filesystem metadata responses while bounding what an embedded
+  // reader can make the CLI retain in memory. File data follows a separate path.
+  constexpr qsizetype structuredLimit = 64 * 1024 * 1024;
+  bool structuredOverflow = false;
   const bool building = !args.empty() && args[0] == "mkdwarfs" &&
                         std::find(args.begin(), args.end(), "-i") != args.end();
   const bool structured = program == engine_path() && !args.empty() &&
@@ -109,10 +134,20 @@ Run execute(std::string const &program, std::vector<std::string> const &args,
        (args[0] == "dwarfsck" && std::find(args.begin(), args.end(), "--json") != args.end()) ||
        (args[0] == "mkdwarfs" && std::find(args.begin(), args.end(), "--long-help") != args.end()));
   auto drainOutput = [&] {
-    auto chunk = proc.readAllStandardOutput(); outputBytes += chunk.size();
-    if (structured) capturedOutput += chunk;
-    else if (capturedOutput.size() < diagnosticLimit)
+    auto chunk = proc.readAllStandardOutput();
+    outputBytes += chunk.size();
+    if (structured) {
+      if (structuredOverflow)
+        return;
+      if (chunk.size() > structuredLimit - capturedOutput.size()) {
+        structuredOverflow = true;
+        proc.kill();
+        return;
+      }
+      capturedOutput += chunk;
+    } else if (capturedOutput.size() < diagnosticLimit) {
       capturedOutput += chunk.left(diagnosticLimit - capturedOutput.size());
+    }
   };
   std::string phase;
   auto drainError = [&] {
@@ -120,10 +155,13 @@ Run execute(std::string const &program, std::vector<std::string> const &args,
     if (capturedError.size() < diagnosticLimit)
       capturedError += chunk.left(diagnosticLimit - capturedError.size());
     if (building) {
+      chunk.replace('\r', '\n');
       pending += chunk;
-      int newline;
-      while ((newline = pending.indexOf('\n')) >= 0) {
-        const auto line = pending.left(newline); pending.remove(0, newline + 1);
+      qsizetype start = 0;
+      qsizetype newline;
+      while ((newline = pending.indexOf('\n', start)) >= 0) {
+        const auto line = QByteArrayView(pending).sliced(start, newline - start);
+        start = newline + 1;
         std::string next;
         if (line.contains("scanning ")) next = "scanning";
         else if (line.contains("building blocks") || line.contains("compression to finish") || line.contains("segmenting/blockifying")) next = "compressing";
@@ -133,6 +171,7 @@ Run execute(std::string const &program, std::vector<std::string> const &args,
           std::cerr << J({{"event", "build_progress"}, {"phase", phase}}).dump() << std::endl;
         }
       }
+      pending.remove(0, start);
       if (pending.size() > diagnosticLimit) pending.remove(0, pending.size() - diagnosticLimit);
     }
   };
@@ -162,6 +201,9 @@ Run execute(std::string const &program, std::vector<std::string> const &args,
   drainOutput();
   drainError();
   cancellation_point();
+  if (structuredOverflow)
+    throw Error(9, "DwarFS engine response exceeded the supported size",
+                {{"reason", "engine_output_limit"}, {"limit_bytes", structuredLimit}});
   Run result{proc.exitStatus() == QProcess::NormalExit ? proc.exitCode() : 9,
              capturedOutput, capturedError, J::object()};
   std::vector<std::string> full{program};
@@ -170,9 +212,9 @@ Run execute(std::string const &program, std::vector<std::string> const &args,
                     {"argv", full},
                     {"exit_code", result.code}};
   if (!result.out.isEmpty())
-    result.payload["stdout"] = str(QString::fromUtf8(result.out.left(8192)));
+    result.payload["stdout"] = diagnosticText(result.out);
   if (!result.err.isEmpty())
-    result.payload["stderr"] = str(QString::fromUtf8(result.err.left(8192)));
+    result.payload["stderr"] = diagnosticText(result.err);
   if (outputBytes > 8192)
     result.payload["stdout_truncated"] = true;
   if (errorBytes > 8192)
@@ -191,18 +233,27 @@ void require_success(Run const &r) {
   if (r.code)
     throw Error(r.code == 4 || r.err.contains("no filesystem found") ? 4 : 9,
                 "DwarFS operation failed (" + std::to_string(r.code) +
-                    "): " + str(QString::fromUtf8(r.err.left(8192))),
+                    "): " + diagnosticText(r.err),
                 {{"tool", r.payload}});
 }
-Temp::Temp(fs::path const &dir) {
-  fs::create_directories(dir);
+Temp::Temp(fs::path const &dir, fs::path const &destination) {
+  const auto &target = destination.empty() ? dir : destination;
+  std::error_code failure;
+  fs::create_directories(dir, failure);
+  if (failure)
+    throw Error(9, "cannot create staging directory for " + target.string() + ": " + failure.message(),
+                {{"reason", destination_reason(failure.value(), "destination_unavailable")},
+                 {"errno", failure.value()}, {"destination", target.string()}});
   auto name = (dir / ".dwarfsctl-XXXXXX").string();
   std::vector<char> buffer(name.begin(), name.end());
   buffer.push_back(0);
   int fd = ::mkstemp(buffer.data());
-  if (fd < 0)
-    throw Error(9, "cannot create staging file: " +
-                       std::string(std::strerror(errno)));
+  if (fd < 0) {
+    const int error = errno;
+    throw Error(9, "cannot create staging file for " + target.string() + ": " + std::strerror(error),
+                {{"reason", destination_reason(error, "destination_unavailable")},
+                 {"errno", error}, {"destination", target.string()}});
+  }
   ::close(fd);
   path = buffer.data();
 }
@@ -219,7 +270,8 @@ void publish(fs::path const &staged, fs::path const &dest, bool overwrite) {
   if (rc != 0) {
     const int error = errno;
     throw Error(error == EEXIST ? 4 : 9, "cannot publish " + dest.string() + ": " + std::strerror(error),
-                {{"reason", error == EEXIST ? "destination_exists" : "publication_failed"}, {"errno", error}});
+                {{"reason", error == EEXIST ? "destination_exists" : destination_reason(error, "publication_failed")},
+                 {"errno", error}, {"destination", dest.string()}});
   }
 }
 void atomic_write(fs::path const &path, std::string const &data) {

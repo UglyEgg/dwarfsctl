@@ -28,5 +28,8 @@ neon-qt6:
   script:
     - bash tests/dbus_contract_check.sh
     - python3 tests/guards.py
-    - bash packaging/build-all.sh build/neon stage/neon
-    - appstreamcli validate --strict --no-net stage/neon/usr/share/metainfo/*.metainfo.xml
+    - |
+      stage_root=$(mktemp -d)
+      trap 'rm -rf -- "$stage_root"' EXIT
+      bash packaging/build-all.sh build/neon "$stage_root/payload"
+      appstreamcli validate --strict --no-net "$stage_root"/payload/usr/share/metainfo/*.metainfo.xml

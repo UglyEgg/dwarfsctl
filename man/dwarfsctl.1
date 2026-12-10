@@ -1,4 +1,4 @@
-.TH DWARFSCTL 1 "2026-11-24" "dwarfsctl 1.1.0" "User Commands"
+.TH DWARFSCTL 1 "2026-11-24" "dwarfsctl 1.1.1" "User Commands"
 .SH NAME
 dwarfsctl \- JSON backend and KDE integration for DwarFS images
 .SH SYNOPSIS
@@ -94,9 +94,9 @@ confirmed, mount_state_known is false and the optional mounted field is absent.
 Diagnose environment and tool availability.
 .SS fsck
 .B fsck IMAGE
-.RI [ --arg " TOKEN"]
+.RB [ --arg " " --check-integrity ]
 .PP
-Run dwarfsck. Repeat --arg for additional arguments.
+Inspect the image. Pass --arg --check-integrity to verify data integrity.
 .SS ls
 .B ls IMAGE
 .RI [ --path " PATH"]

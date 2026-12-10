@@ -36,7 +36,7 @@ size_t qHash(const CacheKey &key, size_t seed = 0)
 
 /// One cached listing, with the entry paths indexed for lookup.
 struct CachedListing {
-    CacheKey key;
+    QString directory; // Empty only for a complete image listing.
     QVector<ListedEntry> entries;
     /// path -> index into `entries`. Built once when the listing is cached, so a
     /// `stat()` after a `listDir()` is a hash lookup rather than a scan.
@@ -69,7 +69,7 @@ CachedListing *cachedListingFor(const QString &imagePath)
     return &it.value();
 }
 
-void remember(const CacheKey &key, const QVector<ListedEntry> &entries)
+void remember(const CacheKey &key, const QVector<ListedEntry> &entries, const QString &directory = {})
 {
     if (!key.identity) {
         return; // unreadable: do not cache a listing we could not attribute
@@ -85,7 +85,7 @@ void remember(const CacheKey &key, const QVector<ListedEntry> &entries)
         if (bytes > maximumBytes) return;
     }
     CachedListing cached;
-    cached.key = key;
+    cached.directory = directory;
     cached.entries = entries;
     cached.byPath.reserve(entries.size());
     for (int i = 0; i < entries.size(); ++i) {
@@ -128,15 +128,15 @@ bool parseEntries(const QJsonObject &envelope, ListResult *out)
         // zero-byte file has a size of zero. Collapsing them would make an empty
         // file indistinguishable from a directory.
         const QJsonValue size = obj.value(QStringLiteral("size"));
-        if (size.isDouble()) {
+        if (const qint64 bytes = size.toInteger(-1); bytes >= 0) {
             entry.hasSize = true;
-            entry.size = static_cast<quint64>(size.toDouble());
+            entry.size = static_cast<quint64>(bytes);
         }
 
         const QJsonValue mode = obj.value(QStringLiteral("mode"));
-        if (mode.isDouble()) {
+        if (const qint64 bits = mode.toInteger(-1); bits >= 0 && bits <= 0xffffffffLL) {
             entry.hasMode = true;
-            entry.mode = static_cast<quint32>(mode.toDouble());
+            entry.mode = static_cast<quint32>(bits);
         }
 
         out->entries.append(entry);
@@ -270,7 +270,7 @@ ListResult listImage(const QString &imagePath, int timeoutMs)
 {
     // A cached listing for an unchanged image is served outright: this is what
     // makes a directory browse one call instead of one call plus one per entry.
-    if (const CachedListing *cached = cachedListingFor(imagePath)) {
+    if (const CachedListing *cached = cachedListingFor(imagePath); cached && cached->directory.isEmpty()) {
         ListResult out;
         out.ok = true;
         out.entries = cached->entries;
@@ -290,26 +290,48 @@ ListResult listImage(const QString &imagePath, int timeoutMs)
     return out;
 }
 
+ListResult listDirectory(const QString &imagePath, const QString &innerPath, int timeoutMs)
+{
+    const QString directory = innerPath.isEmpty() ? QStringLiteral("/") : innerPath;
+    if (const CachedListing *cached = cachedListingFor(imagePath);
+        cached && cached->directory == directory) {
+        ListResult result;
+        result.ok = true;
+        result.entries = cached->entries;
+        return result;
+    }
+    const CacheKey before = keyFor(imagePath);
+    auto result = runDwarfsctl({QStringLiteral("ls"), QStringLiteral("--path"), directory,
+                               QStringLiteral("--children-only"), imagePath}, timeoutMs);
+    if (!(before == keyFor(imagePath))) {
+        result.ok = false;
+        result.entries.clear();
+        result.errorKind = QStringLiteral("SourceChanged");
+        result.error = QStringLiteral("The image changed while its contents were being read. Try again.");
+    }
+    if (result.ok) remember(before, result.entries, directory);
+    return result;
+}
+
 ListResult lookupEntry(const QString &imagePath, const QString &innerPath, int timeoutMs)
 {
     const QString want = innerPath.isEmpty() ? QStringLiteral("/") : innerPath;
 
-    // Warm path: the full listing for an unchanged image is already in hand, so
-    // resolving one entry costs nothing. Absence here is genuine absence: the
-    // cached listing is the whole tree, so a miss is InvalidPath with no process
-    // run rather than a fabricated empty success (or a wasted call to re-learn
-    // what is already known).
+    // A directory-scoped cache can confirm a hit, but a miss may refer to
+    // an entry outside that directory and needs an exact lookup.
     if (const CachedListing *cached = cachedListingFor(imagePath)) {
         const int index = cached->byPath.value(want, -1);
-        ListResult out;
-        if (index < 0) {
-            out.errorKind = QStringLiteral("InvalidPath");
-            out.error = QStringLiteral("no such path in image: %1").arg(want);
+        if (index >= 0 || cached->directory.isEmpty()) {
+            ListResult out;
+            if (index < 0) {
+                out.errorKind = QStringLiteral("InvalidPath");
+                out.error = QStringLiteral("no such path in image: %1").arg(want);
+            } else {
+                out.ok = true;
+                out.entries.append(cached->entries.at(index));
+            }
             return out;
         }
-        out.ok = true;
-        out.entries.append(cached->entries.at(index));
-        return out;
     }
 
     // Cold path: narrow the listing to the one entry instead of the whole tree.

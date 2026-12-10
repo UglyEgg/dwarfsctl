@@ -51,10 +51,10 @@ Input parse(QStringList const &raw) {
   Input in;
   std::vector<std::string> tokens;
   // Consume global options while respecting pass-through values beginning '-'.
-  const std::set<std::string> valued{
-      "--arg",  "--mkdwarfs-arg", "--output", "--compression", "--compress",
-      "--path", "--mountpoint",   "--image",  "--algo",        "--input",
-      "--dir",  "--section",      "--goal",   "--cache", "--name"};
+  std::set<std::string> valued{"--compress"};
+  for (const auto &[name, spec] : commands)
+    for (const auto &value : spec.values)
+      valued.insert("--" + value);
   bool literal = false;
   for (int i = 0; i < raw.size(); ++i) {
     auto t = str(raw[i]);
@@ -64,9 +64,19 @@ Input parse(QStringList const &raw) {
       tokens.push_back(t);
       continue;
     }
+    if (t == "--version" || t == "-V") {
+      in.meta = MetaCommand::Version;
+      return in;
+    }
+    if (t == "--help" || t == "-h") {
+      in.meta = MetaCommand::Help;
+      return in;
+    }
     auto eq = t.find('=');
     auto k = t.substr(0, eq);
     if (k == "--config") {
+      if (in.has("config"))
+        throw Error(2, "duplicate option --config");
       auto v = eq != std::string::npos
                    ? t.substr(eq + 1)
                    : (i + 1 < raw.size()

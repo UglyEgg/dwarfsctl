@@ -22,11 +22,14 @@ public:
     // second process lock a new inode while a waiter still holds the old one.
     int acquire(const char *path, std::chrono::milliseconds timeout = {})
     {
+        if (fd >= 0) return EALREADY;
         fd = ::open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
         if (fd < 0) return errno;
         struct stat info {};
         if (::fstat(fd, &info) != 0) return release(errno);
         if (!S_ISREG(info.st_mode) || info.st_uid != ::geteuid()) return release(EINVAL);
+
+        if ((info.st_mode & 077) != 0) return release(EACCES);
 
         const auto deadline = std::chrono::steady_clock::now() + timeout;
         while (::flock(fd, LOCK_EX | LOCK_NB) != 0) {

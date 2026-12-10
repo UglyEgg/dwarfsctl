@@ -65,5 +65,6 @@ private:
     QToolButton *m_find;
     QWidget *m_findBar;
     QLineEdit *m_findText;
+    QLabel *m_findError;
     QToolButton *m_reveal;
 };

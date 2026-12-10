@@ -41,13 +41,23 @@ with tempfile.TemporaryDirectory(prefix="dwarfsctl-source-check-") as temporary:
     tools.mkdir()
     podman = tools / "podman"
     podman.write_text("""#!/usr/bin/env python3
+import os
+from pathlib import Path
 import sys
 if sys.argv[1] == 'run':
     assert 'SOURCE_DATE_EPOCH=1700000000' in sys.argv[2:], 'Host epoch was not forwarded to the container'
+    assert str(Path.cwd()) != os.environ['ORIGINAL_CHECKOUT']
+    assert f'{Path.cwd()}:/work:Z' in sys.argv
+    assert 'label=disable' not in sys.argv
+    output = Path('build-out') / sys.argv[-2]
+    output.mkdir(parents=True)
+    (output / 'canary').write_text('fresh package output')
 """)
     podman.chmod(0o755)
     environment["PATH"] = str(tools) + os.pathsep + environment["PATH"]
+    environment["ORIGINAL_CHECKOUT"] = str(extracted)
     for target in ["fedora", "arch", "neon"]:
         subprocess.run(["bash", str(extracted / "packaging/container-build.sh"), target],
                        env=environment, check=True)
+        assert (extracted / "build-out" / target / "canary").read_text() == "fresh package output"
 print("Corresponding-source archive reproducibility passed")

@@ -23,7 +23,9 @@ struct Error : std::runtime_error {
 inline std::string str(QString const &s) { return s.toUtf8().toStdString(); }
 inline QString qs(std::string const &s) { return QString::fromUtf8(s); }
 inline std::string arg(J const &v) { return v.get<std::string>(); }
+enum class MetaCommand { None, Help, Version };
 struct Input {
+  MetaCommand meta = MetaCommand::None;
   std::string command;
   std::vector<std::string> positions;
   std::map<std::string, std::vector<std::string>> options;
@@ -75,7 +77,7 @@ void publish(fs::path const &staged, fs::path const &dest, bool overwrite);
 void atomic_write(fs::path const &, std::string const &);
 struct Temp {
   fs::path path;
-  explicit Temp(fs::path const &directory);
+  explicit Temp(fs::path const &directory, fs::path const &destination = {});
   ~Temp();
   Temp(Temp const &) = delete;
 };

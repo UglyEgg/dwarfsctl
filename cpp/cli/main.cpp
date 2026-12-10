@@ -10,31 +10,18 @@ int main(int argc, char **argv) {
   QCoreApplication::setApplicationVersion(CTL_VERSION);
   auto raw = app.arguments();
   raw.removeFirst();
-  // Help/version are the only human-readable outputs, as with the previous CLI.
-  bool pass_value = false;
-  for (auto const &token : raw) {
-    if (pass_value) {
-      pass_value = false;
-      continue;
-    }
-    if (token == "--")
-      break;
-    if (token == "--config" || token == "--output" || token == "--path" ||
-        token == "--compression" || token == "--compress" ||
-        token == "--section" || token == "--goal" || token == "--cache" ||
-        token == "--algo" || token == "--input" || token == "--dir" ||
-        token == "--image" || token == "--mountpoint" || token == "--arg" ||
-        token == "--mkdwarfs-arg" || token == "--name") {
-      pass_value = true;
-      continue;
-    }
-    if (token == "--version" || token == "-V") {
+  std::string command = "bootstrap";
+  J image = nullptr, warnings = J::array();
+  try {
+    install_cancellation_handlers();
+    auto in = parse(raw);
+    if (in.meta == MetaCommand::Version) {
       std::cout << "dwarfsctl " CTL_VERSION
                    "\nUnofficial KDE integration for DwarFS.\nNot "
                    "affiliated with or endorsed by the DwarFS project.\n";
       return 0;
     }
-    if (token == "--help" || token == "-h") {
+    if (in.meta == MetaCommand::Help) {
       std::cout
           << "dwarfsctl " CTL_VERSION
              " — C++ KDE integration backend\nUsage: dwarfsctl "
@@ -45,12 +32,6 @@ int main(int argc, char **argv) {
                    "JSON envelopes.\n";
       return 0;
     }
-  }
-  std::string command = "bootstrap";
-  J image = nullptr, warnings = J::array();
-  try {
-    install_cancellation_handlers();
-    auto in = parse(raw);
     command = in.command;
     std::replace(command.begin(), command.end(), ' ', '_');
     std::replace(command.begin(), command.end(), '-', '_');

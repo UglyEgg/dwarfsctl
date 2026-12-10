@@ -395,7 +395,7 @@ Path(sys.argv[0]).with_suffix('.json').write_text(json.dumps(sys.argv[1:]))
     {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
-        const QString name = QStringLiteral("Project archive with supporting documents ").repeated(5).trimmed();
+        const QString name = QStringLiteral("<b>Project archive ") + QStringLiteral("with supporting documents ").repeated(5).trimmed();
         const QString path = directory.filePath(name + QStringLiteral(".dwarfs"));
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly));
@@ -409,7 +409,7 @@ Path(sys.argv[0]).with_suffix('.json').write_text(json.dumps(sys.argv[1:]))
         auto *title = window.findChild<QLabel *>(QStringLiteral("imageName"));
         auto *state = window.findChild<QFrame *>(QStringLiteral("mountStateBox"));
         QVERIFY(title && state);
-        QCOMPARE(title->toolTip(), name);
+        QCOMPARE(title->toolTip(), QStringLiteral("<qt>%1</qt>").arg(name.toHtmlEscaped()));
         QCOMPARE(title->accessibleName(), name);
         QVERIFY(title->text() != name);
         QVERIFY(title->geometry().right() < state->geometry().left());
@@ -585,13 +585,23 @@ Path(sys.argv[0]).with_suffix('.json').write_text(json.dumps(sys.argv[1:]))
         const auto first = backend.image(QStringLiteral("one/archive.dwarfs"));
         const auto second = backend.image(QStringLiteral("two/archive.dwarfs"));
         DwarfsManagerWindow window;
+        auto *list = imageList(window);
+        QSignalSpy rebuilt(list->model(), &QAbstractItemModel::modelReset);
         window.openImages({first, second});
+        QCOMPARE(rebuilt.count(), 1);
         QVERIFY(imageItem(window, first));
         QVERIFY(imageItem(window, second));
         QVERIFY(imageItem(window, first)->text().contains(QStringLiteral("\none")));
         QVERIFY(imageItem(window, second)->text().contains(QStringLiteral("\ntwo")));
         QVERIFY(imageItem(window, first)->text() != imageItem(window, second)->text());
-        QCOMPARE(imageList(window)->currentItem()->data(Qt::UserRole + 1).toString(), second);
+        QCOMPARE(list->currentItem()->data(Qt::UserRole + 1).toString(), second);
+        QVERIFY(list->row(imageItem(window, second)) < list->row(imageItem(window, first)));
+        // Reopening an image moves it to the front without adding duplicate rows.
+        const int rows = list->count();
+        window.openImages({second, first});
+        QCOMPARE(list->count(), rows);
+        QCOMPARE(list->currentItem()->data(Qt::UserRole + 1).toString(), first);
+        QVERIFY(list->row(imageItem(window, first)) < list->row(imageItem(window, second)));
     }
     void locateRepairsTheRememberedPath_data()
     {

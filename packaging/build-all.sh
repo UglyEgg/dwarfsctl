@@ -5,20 +5,17 @@ repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo"
 build=${1:?usage: build-all.sh BUILD_DIR STAGING_DIR}
 stage=${2:?staging directory required}
-mkdir -p "$build"
-build=$(cd "$build" && pwd)
-stage=$(realpath -m "$stage")
-if [[ "$stage" == / || "$stage" == "$repo" ]]; then
-  echo "refusing unsafe staging directory: $stage" >&2
+# Claim a new directory without deleting or reusing any existing path.
+stage=$(realpath -ms -- "$stage")
+if ! mkdir -- "$stage"; then
+  echo "Choose a new staging directory under an existing parent: $stage" >&2
   exit 2
 fi
-# The package payload must reflect the current install manifests exactly.
-# Reusing a populated tree retains files removed since the previous build.
-rm -rf -- "$stage"
-mkdir -p "$stage"
+mkdir -p -- "$build"
+build=$(cd -- "$build" && pwd)
 bash packaging/build-reader.sh "$build/native" "$stage"
 test_home=$(mktemp -d)
-trap 'rm -rf "$test_home"' EXIT
+trap 'rm -rf -- "$test_home"' EXIT
 export HOME="$test_home" XDG_CONFIG_HOME="$test_home/config" XDG_CACHE_HOME="$test_home/cache" XDG_DATA_HOME="$test_home/data" XDG_RUNTIME_DIR="$test_home/run"
 mkdir -m700 "$XDG_RUNTIME_DIR"
 export DWARFSCTL_ENGINE="$stage/usr/libexec/dwarfsctl-engine"

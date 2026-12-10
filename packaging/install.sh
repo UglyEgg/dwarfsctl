@@ -4,7 +4,7 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 . packaging/targets.sh
 . /etc/os-release
-distro=$ID
+distro=${ID:-}
 build_only=false
 for arg in "$@"; do
  case "$arg" in
@@ -14,10 +14,14 @@ for arg in "$@"; do
   *) echo "Unsupported option: $arg (see packaging/README.md)" >&2; exit 2 ;;
  esac
 done
-case "$ID:$VERSION_ID" in
+case "${ID:-}:${VERSION_ID:-}" in
  fedora:"$FEDORA_RELEASE"|debian:13|ubuntu:26.04|neon:24.04) : ;;
- *) echo "No tested package target for $ID $VERSION_ID" >&2; exit 2 ;;
+ *) echo "No tested package target for ${ID:-unknown} ${VERSION_ID:-unknown}" >&2; exit 2 ;;
 esac
+if [[ "$distro" != fedora ]]; then
+  host_arch=$(dpkg --print-architecture)
+  [[ "$host_arch" == amd64 ]] || { echo "No tested $distro package for $host_arch (amd64 required)" >&2; exit 2; }
+fi
 bash packaging/container-build.sh "$distro"
 $build_only && exit 0
 version=$(<VERSION)

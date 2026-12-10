@@ -166,6 +166,32 @@ print(json.dumps(dict(ok=True,command='ls',details=dict(entries=entries))))
         QCOMPARE(tree->model()->rowCount(), 5);
         QVERIFY(tree->isColumnHidden(3));
     }
+    void invalidFindDoesNotReplaceTheListingStatus()
+    {
+        ImageBrowserWidget browser;
+        browser.setImage(image(QStringLiteral("slow")));
+        browser.showFind();
+        auto *input = browser.findChild<QLineEdit *>(QStringLiteral("imageFindText"));
+        auto *error = browser.findChild<QLabel *>(QStringLiteral("imageFindError"));
+        auto *state = browser.findChild<QLabel *>(QStringLiteral("imageBrowserState"));
+        auto *close = browser.findChild<QToolButton *>(QStringLiteral("imageFindClose"));
+        QVERIFY(input && error && state && close);
+
+        input->setText(QStringLiteral("folder/file"));
+        QTest::keyClick(input, Qt::Key_Return);
+        QVERIFY(!error->isHidden());
+        QTRY_VERIFY_WITH_TIMEOUT(browser.isReady(), 5000);
+        QVERIFY(!error->isHidden());
+        QCOMPARE(view(browser)->model()->rowCount(), 5);
+        const QString listing = state->text();
+        QVERIFY(listing.contains(QStringLiteral("entries")));
+
+        close->click();
+        QVERIFY(error->isHidden());
+        QCOMPARE(state->text(), listing);
+        browser.showFind();
+        QVERIFY(error->isHidden());
+    }
     void wideDirectoryPublishesValidatedRowsTogether()
     {
         ImageBrowserWidget browser;

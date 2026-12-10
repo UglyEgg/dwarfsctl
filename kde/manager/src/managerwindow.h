@@ -65,6 +65,8 @@ private:
     void startExtraction(const QStringList &paths);
     void loadFileBrowser();
     void addImage(const QString &path, bool select = true);
+    void addImages(const QStringList &paths, bool select);
+    void rebuildImages(const QString &selected);
     void rememberImage(const QString &path);
     void requestHistoryRefresh();
     void startPendingHistoryWork();

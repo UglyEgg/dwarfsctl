@@ -268,7 +268,7 @@ with tempfile.TemporaryDirectory(prefix='dwarfsctl-cpp-') as tmp:
     # Engine progress must reach the caller before the writer finishes.
     import select, shlex, time
     wrapper=root/'slow-engine'
-    wrapper.write_text('#!/bin/sh\nif [ "$1" = mkdwarfs ]; then echo "scanning source" >&2; sleep 1; fi\nexec '+shlex.quote(engine)+' "$@"\n')
+    wrapper.write_text('#!/bin/sh\nif [ "$1" = mkdwarfs ]; then printf "scanning source\\r" >&2; sleep 1; fi\nexec '+shlex.quote(engine)+' "$@"\n')
     wrapper.chmod(0o700)
     stream_env=dict(env, DWARFSCTL_ENGINE=str(wrapper), PATH='/usr/bin:/bin')
     proc=subprocess.Popen([cli,'--config',str(config),'build',str(src),'--output',str(root/'streamed.dwarfs')],env=stream_env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0)
@@ -313,6 +313,24 @@ with tempfile.TemporaryDirectory(prefix='dwarfsctl-cpp-') as tmp:
     assert run('find', search_image, '--name=report')['truncated']
     assert len(run('find', search_image, '--name=report')['entries']) == 500
     assert run('find', search_image, '--name=absent') == {'entries': [], 'truncated': False}
+    oversized_reader = root / 'oversized-reader'
+    oversized_reader.write_text(
+        f'#!{sys.executable}\n'
+        'import os\n'
+        'chunk = b" " * (1024 * 1024)\n'
+        'while True:\n'
+        '    os.write(1, chunk)\n'
+    )
+    oversized_reader.chmod(0o700)
+    result = subprocess.run([cli, '--config', str(config), 'find', str(search_image),
+                             '--name=report'],
+                            env=dict(env, DWARFSCTL_ENGINE=str(oversized_reader)),
+                            capture_output=True, timeout=20)
+    assert result.returncode == 9, result.stderr
+    assert json.loads(result.stdout)['details'] == {
+        'reason': 'engine_output_limit', 'limit_bytes': 64 * 1024 * 1024,
+    }
+    checks += 1
     for query in ('', '  ', '/nested'):
         run('find', search_image, '--name=' + query, code=2)
     run('ls','--','--config',code=4)
@@ -333,6 +351,32 @@ with tempfile.TemporaryDirectory(prefix='dwarfsctl-cpp-') as tmp:
     assert status['mountpoint'] is None
     assert run('status')['deps']['mkdwarfs']['found']
     run('fsck',img)
+    run('fsck', img, '--arg', '--check-integrity')
+    run('fsck', img, '--arg', '--no-check', code=2)
+    assert 'duplicate option --config' in run('config', 'show', '--config', config, code=2)['error']['message']
+    output = root / 'invalid-cat-output'
+    for meta in ('--help', '-h', '--version', '-V'):
+        p = subprocess.run([cli, meta], env=env, capture_output=True, check=True)
+        assert p.stdout.startswith(b'dwarfsctl ')
+    value_tests = (
+        (('cat', img, '/a', output), '--output-mode', 'invalid octal output mode'),
+        (('build', src, '--output', output), '--preview-stage', '--preview-stage requires --preview'),
+        (('build', src, '--output', output), '--publish-preview', '--publish-preview requires --expected-size'),
+        (('build', src, '--output', output), '--expected-size', '--expected-size requires --publish-preview'),
+    )
+    for command, option, message in value_tests:
+        for value in ('--help', '-h', '--version', '-V', '--verbose', '--'):
+            for option_args in ((option, value), (f'{option}={value}',)):
+                assert message in run(*command, *option_args, code=2)['error']['message']
+    blocked_parent = root / 'blocked-cat-parent'
+    blocked_parent.write_text('keep')
+    destination = blocked_parent / 'nested' / 'out'
+    refused = run('cat', img, '/hello.txt', destination, code=9)['details']
+    assert refused['reason'] == 'destination_unavailable'
+    assert refused['destination'] == str(destination)
+    assert refused['errno'] != 0 and blocked_parent.read_text() == 'keep'
+    assert 'expected a file path' in run('cat', img, '///', output, code=4)['error']['message']
+    assert not output.exists()
     checksums=root/'checksums.sha256'
     run('checksum','export',img,'--algo','sha256','--output',checksums)
     assert 'hello.txt' in checksums.read_text()

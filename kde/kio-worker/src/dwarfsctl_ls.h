@@ -52,6 +52,9 @@ struct ListResult {
 /// repeated backend calls; oversized listings succeed without being retained.
 ListResult listImage(const QString &imagePath, int timeoutMs = 300000);
 
+/// Fetch just the direct children; keep their entries available for stat().
+ListResult listDirectory(const QString &imagePath, const QString &innerPath, int timeoutMs = 300000);
+
 /// Resolve exactly one entry by path -- the `stat()` primitive.
 ///
 /// When the full listing for this image is already cached and the image file is

@@ -105,7 +105,7 @@ Download the bundle from the release page. For Flatpak, first configure
 [Flathub](https://flathub.org/setup), then install the downloaded file:
 
 ```sh
-flatpak install --user ./DwarFS-Utility-1.1.0-x86_64.flatpak
+flatpak install --user ./DwarFS-Utility-1.1.1-x86_64.flatpak
 flatpak run org.quest.entropy.dwarfsctl.Utility
 ```
 
@@ -113,10 +113,10 @@ For AppImage, make the file executable and run it. It requires FUSE support;
 if that is unavailable, use the extract-and-run option:
 
 ```sh
-chmod +x ./DwarFS-Utility-1.1.0-x86_64.AppImage
-./DwarFS-Utility-1.1.0-x86_64.AppImage
+chmod +x ./DwarFS-Utility-1.1.1-x86_64.AppImage
+./DwarFS-Utility-1.1.1-x86_64.AppImage
 # Without FUSE:
-./DwarFS-Utility-1.1.0-x86_64.AppImage --appimage-extract-and-run
+./DwarFS-Utility-1.1.1-x86_64.AppImage --appimage-extract-and-run
 ```
 
 To add its launcher and task icon, run the AppImage with `--install-desktop`

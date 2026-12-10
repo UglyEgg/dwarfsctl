@@ -157,8 +157,11 @@ private Q_SLOTS:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString script = QStringLiteral(R"PY(#!/usr/bin/python3
-import os,sys,time,signal
-if %1: signal.signal(signal.SIGTERM,signal.SIG_IGN)
+import json,os,sys,time,signal
+def cancelled(*args):
+    print(json.dumps({'ok':False,'details':{'cancelled':True}}),flush=True)
+    sys.exit(9)
+signal.signal(signal.SIGTERM,signal.SIG_IGN if %1 else cancelled)
 stage=os.path.join(os.environ['DWARFSCTL_COPY_STAGING_DIR'],'partial')
 with open(stage,'wb') as out: out.write(b'x'*65536)
 with open(sys.argv[4]+'.ready','w') as out: out.write(stage)
@@ -186,6 +189,29 @@ while True: time.sleep(0.01)
         QFile kept(foreign);
         QVERIFY(kept.open(QIODevice::ReadOnly));
         QCOMPARE(kept.readAll(), QByteArray("competitor"));
+    }
+
+    void lostPublicationAcknowledgementIsNotCancellation()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString backend = writeTempFile(dir, QStringLiteral("backend"), R"PY(#!/usr/bin/python3
+import os,sys,time
+stage=os.path.join(os.environ['DWARFSCTL_COPY_STAGING_DIR'],'published')
+with open(stage,'wb') as out: out.write(b'published bytes')
+os.replace(stage,sys.argv[4])
+while True: time.sleep(0.01)
+)PY");
+        QVERIFY(QFile::setPermissions(backend, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        const BackendEnv env(backend);
+        const QString destination = dir.filePath(QStringLiteral("result"));
+        const auto result = copyOutToLocal(QStringLiteral("/image"), QStringLiteral("/file"),
+                                          destination, false, -1, [&] { return QFileInfo::exists(destination); });
+        QVERIFY(!result.ok);
+        QCOMPARE(result.errorKind, QStringLiteral("CopyOutcomeUnconfirmed"));
+        QFile published(destination);
+        QVERIFY(published.open(QIODevice::ReadOnly));
+        QCOMPARE(published.readAll(), QByteArray("published bytes"));
     }
 
     void publicationConflictUsesTypedReason()
