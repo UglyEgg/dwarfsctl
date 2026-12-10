@@ -19,6 +19,7 @@
   <url type="homepage">https://dwfs.entropy.quest/</url>
   <url type="bugtracker">https://github.com/UglyEgg/dwarfsctl/issues</url>
   <releases>
+    <release version="1.1.1" date="2026-12-10"/>
     <release version="1.1.0" date="2026-12-05"/>
     <release version="1.0.0" date="2026-12-03"/>
   </releases>
