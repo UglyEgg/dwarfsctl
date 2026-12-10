@@ -102,11 +102,9 @@ private Q_SLOTS:
         const QString image = buildFixtureImage(tmp.path());
         QVERIFY2(!image.isEmpty(), "could not build a fixture image with mkdwarfs");
 
-        const ListResult r = listImage(image);
-        QVERIFY2(r.ok, qPrintable(QStringLiteral("listImage failed: %1").arg(r.error)));
-
-        // The image we just built, as the worker would see it.
-        const QVector<ListedEntry> kids = childrenOf(r.entries, QStringLiteral("/"));
+        const ListResult r = listDirectory(image, QStringLiteral("/"));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        const auto &kids = r.entries;
         QStringList names;
         for (const ListedEntry &e : kids) {
             names << e.name;
@@ -135,7 +133,14 @@ private Q_SLOTS:
         QVERIFY(zero->hasSize);
         QCOMPARE(zero->size, quint64(0));
 
-        QVERIFY(entryAt(r.entries, QStringLiteral("/sub/deep.txt")) != nullptr);
+        QVERIFY(!entryAt(r.entries, QStringLiteral("/sub/deep.txt")));
+        const auto nested = listDirectory(image, QStringLiteral("/sub"));
+        QVERIFY2(nested.ok, qPrintable(nested.error));
+        QCOMPARE(nested.entries.size(), 1);
+        QCOMPARE(nested.entries.constFirst().path, QStringLiteral("/sub/deep.txt"));
+        const auto rootFile = lookupEntry(image, QStringLiteral("/hello.txt"));
+        QVERIFY2(rootFile.ok, qPrintable(rootFile.error));
+        QCOMPARE(rootFile.entries.constFirst().path, QStringLiteral("/hello.txt"));
     }
 
     /// The bytes are the real bytes: materialise through the backend and read back.

@@ -74,8 +74,9 @@ Properties, thumbnails, and the Plasma tray. The standalone packages have their
 own recent-image history. Checksum manifest export and verification are
 available in the native package and AppImage.
 
-To stage a build, use `packaging/build-all.sh BUILD_DIR STAGE` in the Debian 13
-desktop build environment. Install `qt6-wayland`,
+In the Debian 13 desktop build environment, run
+`packaging/build-all.sh BUILD_DIR STAGE`. The parent directory must exist,
+and `STAGE` must be a new path. Install `qt6-wayland`,
 `qt6-xdgdesktopportal-platformtheme`, and `qt6-svg-plugins` in that environment.
 Then make an AppDir there and package it on a host with Flatpak, the
 `org.kde.Sdk//6.11` SDK and the `org.kde.Platform//6.11` runtime installed.

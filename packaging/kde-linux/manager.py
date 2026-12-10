@@ -25,6 +25,7 @@ CONTROL = BASE / 'control'
 MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_EXPANDED = 256 * 1024 * 1024
 MAX_FILES = 4096
+RETAINED_RELEASES = 2
 SYSTEM_DIRECTORY = Path('/etc/systemd/system')
 USER_DIRECTORY = Path('/etc/systemd/user')
 EXTENSION_DIRS = tuple(Path(p) for p in ('/etc/extensions', '/run/extensions', '/var/lib/extensions'))
@@ -231,6 +232,86 @@ def catalog():
     return load_json(p.read_bytes()) if p.exists() else {'schema': 1, 'enabled': True, 'images': {}}
 
 
+def record_release(state, image, release_id):
+    history = state['images'].setdefault(image, [])
+    # Selection order can change during rollback. Keep install order separately.
+    order = state.setdefault('retention_order', {}).setdefault(image, list(history))
+    if release_id not in order:
+        order.insert(0, release_id)
+    history[:] = [release_id] + [entry for entry in history if entry != release_id]
+
+
+def pending_transition_release():
+    journal = BASE / 'os-transition.json'
+    if not os.path.lexists(journal):
+        return None
+    record = load_json(read_limited(journal, 16384))
+    release_id = record.get('release')
+    return release_id if release_id != record.get('completed_release') else None
+
+
+def save_release_catalog(state):
+    """Publish the retained choices before deleting any retired payload."""
+    order_by_image = state.setdefault('retention_order', {})
+    pending = set(state.get('pending_prune', []))
+    transition_release = pending_transition_release()
+    for image, choices in state['images'].items():
+        order = order_by_image.setdefault(image, list(choices))
+        require(set(order) == set(choices) and len(order) == len(set(order)),
+                'Invalid companion retention order')
+        retained = order[:RETAINED_RELEASES]
+        # A pending boot still needs its pinned release to be a catalog choice.
+        if transition_release in order and transition_release not in retained:
+            retained.append(transition_release)
+        pending.update(choices)
+        preferred = [entry for entry in choices if entry in retained]
+        state['images'][image] = preferred
+        order_by_image[image] = retained
+    referenced = {entry for choices in state['images'].values() for entry in choices}
+    pending.difference_update(referenced)
+    require(all(isinstance(entry, str) and re.fullmatch(r'[0-9a-f]{64}', entry)
+                for entry in pending), 'Invalid retired companion identity')
+    state['pending_prune'] = sorted(pending)
+    save(BASE / 'catalog.json', state)
+
+
+def prune_retired_releases():
+    """Called under the administrator lock after a successful catalog commit."""
+    state = catalog()
+    pending = state.get('pending_prune', [])
+    if not pending:
+        return []
+    protected = {entry for choices in state['images'].values() for entry in choices}
+    for link in (EXT, EXT.parent / ('.' + NAME + '.pending')):
+        if link.is_symlink():
+            protected.add(Path(os.readlink(link)).name)
+    selected = BASE / 'selected.json'
+    if os.path.lexists(selected):
+        record = load_json(read_limited(selected, 4096))
+        if record.get('available'):
+            protected.add(record['release'])
+    protected.add(pending_transition_release())
+    store = BASE / 'releases'
+    require(store.is_dir() and not store.is_symlink(), 'Unsafe companion release store')
+    require(all(isinstance(entry, str) and re.fullmatch(r'[0-9a-f]{64}', entry)
+                for entry in pending), 'Invalid retired companion identity')
+    removed = []
+    for entry in pending:
+        if entry in protected:
+            continue
+        path = store / entry
+        if os.path.lexists(path):
+            if path.is_symlink() or not path.is_dir():
+                continue
+            shutil.rmtree(path)
+            sync_dir(store)
+        removed.append(entry)
+    if removed:
+        state['pending_prune'] = sorted(set(pending).difference(removed))
+        save(BASE / 'catalog.json', state)
+    return removed
+
+
 def owned_link():
     if EXT.is_symlink():
         target = os.readlink(EXT)
@@ -359,12 +440,11 @@ def install(bundle, catalog_update=None, prepared_target=None, attestations=None
             sync_dir(releases)
         if publish:
             state = catalog()
-            history = state['images'].setdefault(target['VERSION_ID'], [])
-            history[:] = [release_id] + [r for r in history if r != release_id]
+            record_release(state, target['VERSION_ID'], release_id)
             state['enabled'] = True
             if catalog_update is not None:
                 catalog_update(state, release_id)
-            save(BASE / 'catalog.json', state)
+            save_release_catalog(state)
     return {'result': 'installed' if target == running else 'pre-staged', 'os': target['VERSION_ID'], 'release': release_id,
             'restart_required': not owned_link() or EXT.resolve() != destination}
 
@@ -558,10 +638,18 @@ def main():
                     if args.command == 'rollback':
                         versions = state['images'].get(target['VERSION_ID'], [])
                         require(len(versions) >= 2, 'No previous companion for this OS image')
+                        state.setdefault('retention_order', {}).setdefault(target['VERSION_ID'], list(versions))
                         versions[0], versions[1] = versions[1], versions[0]
                     else: state['enabled'] = False
-                    save(BASE / 'catalog.json', state)
+                    save_release_catalog(state)
                     out = {'result': args.command + ' staged', 'restart_required': True}
+                if args.command in ('install', 'update', 'prestage', 'coordinate-os', 'rollback', 'remove'):
+                    try:
+                        retired = prune_retired_releases()
+                        if retired:
+                            out['pruned_releases'] = retired
+                    except (Refused, OSError, ValueError, KeyError, TypeError) as error:
+                        print('Companion cleanup deferred: ' + str(error), file=sys.stderr)
         print(json.dumps(out, indent=2))
         return 0
     except KeyboardInterrupt:

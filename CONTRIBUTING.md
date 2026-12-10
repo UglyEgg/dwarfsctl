@@ -26,8 +26,9 @@ packages. ARM64 is a preview awaiting native Plasma verification.
 For an already provisioned Fedora, Debian or Ubuntu development environment:
 
 ```sh
-./packaging/build-all.sh build/native stage/native
-./packaging/package.sh stage/native build-out/native
+stage_root=$(mktemp -d)
+./packaging/build-all.sh build/native "$stage_root/payload"
+./packaging/package.sh "$stage_root/payload" build-out/native
 ```
 
 Use the container path for Arch; it also supplies and stages the pinned header
@@ -129,8 +130,9 @@ checksum-pinned fmt build, since the system fmt is older than DwarFS
 requires. Use GCC 14 for the DwarFS engine’s C++23 standard-library support:
 
 ```sh
+stage_root=$(mktemp -d)
 CC=gcc-14 CXX=g++-14 DWARFSCTL_DWARFS_ARCHIVE=/absolute/path/to/dwarfs-0.15.10.tar.xz \
-  bash packaging/build-all.sh build/neon stage/neon
+  bash packaging/build-all.sh build/neon "$stage_root/payload"
 ```
 
 The supplied archive must match the pinned SHA-256. Leave the variable unset

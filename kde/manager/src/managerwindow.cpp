@@ -37,6 +37,7 @@
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QHeaderView>
 #include <QIcon>
 #include <QLabel>
@@ -64,6 +65,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -545,7 +547,7 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent, Mode mode)
 
 void DwarfsManagerWindow::openImages(const QStringList &paths)
 {
-    for (const QString &path : paths) addImage(path);
+    addImages(paths, true);
 }
 
 QString DwarfsManagerWindow::currentImage() const
@@ -563,27 +565,32 @@ void DwarfsManagerWindow::chooseImages()
 
 void DwarfsManagerWindow::addImage(const QString &path, bool select)
 {
-    const QFileInfo info(path);
-    const QString canonical = dwarfsctl_kde::canonicalImagePath(path);
-    const bool remembered = m_lastHistory.contains(canonical);
-    if (select && !m_historyReady) m_pendingHistorySelection.clear();
-    if ((!info.isFile() || !info.fileName().endsWith(QStringLiteral(".dwarfs"), Qt::CaseInsensitive)) && !remembered) {
-        if (select && !m_historyReady && !info.isFile()) m_pendingHistorySelection = path;
-        else statusBar()->showMessage(i18n("%1 is not an accessible DwarFS image.", QDir::toNativeSeparators(path)), 6000);
-        return;
-    }
-    m_sessionImages.removeAll(canonical);
-    m_sessionImages.prepend(canonical);
-    if (info.isFile()) rememberImage(canonical);
-    refreshImages();
-    if (select) {
-        for (int row = 0; row < m_images->count(); ++row) {
-            if (m_images->item(row)->data(kPathRole).toString() == canonical) {
-                m_images->setCurrentRow(row);
-                break;
-            }
+    addImages({path}, select);
+}
+
+void DwarfsManagerWindow::addImages(const QStringList &paths, bool select)
+{
+    QStringList added;
+    for (const QString &path : paths) {
+        const QFileInfo info(path);
+        const QString canonical = dwarfsctl_kde::canonicalImagePath(path);
+        const bool remembered = m_lastHistory.contains(canonical);
+        if (select && !m_historyReady) m_pendingHistorySelection.clear();
+        if ((!info.isFile() || !info.fileName().endsWith(QStringLiteral(".dwarfs"), Qt::CaseInsensitive)) && !remembered) {
+            if (select && !m_historyReady && !info.isFile()) m_pendingHistorySelection = path;
+            else statusBar()->showMessage(i18n("%1 is not an accessible DwarFS image.", QDir::toNativeSeparators(path)), 6000);
+            continue;
         }
+        added.append(canonical);
+        if (info.isFile()) rememberImage(canonical);
     }
+    if (added.isEmpty()) return;
+    const QString selected = select ? added.constLast() : currentImage();
+    std::reverse(added.begin(), added.end());
+    added.append(m_sessionImages);
+    added.removeDuplicates();
+    m_sessionImages = std::move(added);
+    rebuildImages(selected);
 }
 
 void DwarfsManagerWindow::rememberImage(const QString &path)
@@ -667,7 +674,11 @@ void DwarfsManagerWindow::runHistoryWork(std::function<bool()> change,
 
 void DwarfsManagerWindow::refreshImages()
 {
-    const QString selected = currentImage();
+    rebuildImages(currentImage());
+}
+
+void DwarfsManagerWindow::rebuildImages(const QString &selected)
+{
     QMap<QString, QString> mounts;
     if (!m_standalone) {
         const auto rawMounts = dwarfsplugin::MountsCache::instance()->mounts();
@@ -679,6 +690,8 @@ void DwarfsManagerWindow::refreshImages()
     all.append(m_sessionImages);
     all.append(recent);
     all.removeDuplicates();
+    QHash<QString, QStringList> byStem;
+    for (const auto &path : all) byStem[QFileInfo(path).completeBaseName()].append(path);
     QSignalBlocker selectionBlocker(m_images);
     m_images->clear();
     QSet<QString> added;
@@ -689,7 +702,7 @@ void DwarfsManagerWindow::refreshImages()
         QFont font = item->font(); font.setBold(true); item->setFont(font);
         item->setForeground(palette().brush(QPalette::PlaceholderText));
     };
-    const auto append = [this, &added, &mounts, &all, &missing](const QString &path) {
+    const auto append = [this, &added, &mounts, &byStem, &missing](const QString &path) {
         if (path.isEmpty() || added.contains(path)) return;
         added.insert(path);
         const QFileInfo info(path);
@@ -698,7 +711,7 @@ void DwarfsManagerWindow::refreshImages()
         if (!available) ++missing;
         QString title = info.completeBaseName();
         if (title.isEmpty()) title = info.fileName();
-        const QString parentHint = dwarfsctl_kde::imageParentHint(path, all);
+        const QString parentHint = dwarfsctl_kde::imageParentHint(path, byStem.value(info.completeBaseName()));
         if (!parentHint.isEmpty()) title += QStringLiteral("\n") + parentHint;
         if (!available) title += mounted ? i18n("\nSource unavailable") : i18n("\nUnavailable");
         auto *item = new QListWidgetItem(QIcon::fromTheme(mounted ? QStringLiteral("dwarfsctl-volume")
@@ -819,18 +832,19 @@ void DwarfsManagerWindow::showImageContextMenu(const QPoint &position)
     auto *item = m_images->itemAt(position);
     if (!item || item->data(kPathRole).toString().isEmpty()) return;
     m_images->setCurrentItem(item);
-    QMenu menu(this);
-    menu.addAction(m_mountAction);
-    menu.addAction(m_browseAction);
-    menu.addAction(m_extractAction);
-    menu.addSeparator();
-    menu.addAction(m_verifyAction);
-    menu.addAction(m_checksumAction);
-    menu.addSeparator();
-    menu.addAction(m_showSourceAction);
-    menu.addAction(m_locateAction);
-    menu.addAction(m_forgetAction);
-    menu.exec(m_images->viewport()->mapToGlobal(position));
+    auto *menu = new QMenu(this);
+    connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+    menu->addAction(m_mountAction);
+    menu->addAction(m_browseAction);
+    menu->addAction(m_extractAction);
+    menu->addSeparator();
+    menu->addAction(m_verifyAction);
+    menu->addAction(m_checksumAction);
+    menu->addSeparator();
+    menu->addAction(m_showSourceAction);
+    menu->addAction(m_locateAction);
+    menu->addAction(m_forgetAction);
+    menu->popup(m_images->viewport()->mapToGlobal(position));
 }
 
 void DwarfsManagerWindow::selectionChanged()
@@ -1257,6 +1271,7 @@ void DwarfsManagerWindow::openImageFile(const QString &innerPath)
     KJobWidgets::setWindow(job, this);
     connect(job, &KJob::result, this, [this, job] {
         if (job->error()) {
+            m_error->setMessageType(KMessageWidget::Error);
             m_error->setText(job->errorText());
             m_error->show();
         }

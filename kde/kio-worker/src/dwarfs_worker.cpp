@@ -67,7 +67,9 @@ KIO::UDSEntry toUdsEntry(const ListedEntry &entry)
     if (entry.isDir) {
         uds.fastInsert(KIO::UDSEntry::UDS_FILE_TYPE, S_IFDIR);
     } else {
-        uds.fastInsert(KIO::UDSEntry::UDS_FILE_TYPE, S_IFREG);
+        const auto type = entry.hasMode ? (entry.mode & S_IFMT) : 0;
+        // Report the stored type without offering to follow archive symlinks.
+        uds.fastInsert(KIO::UDSEntry::UDS_FILE_TYPE, type && type != S_IFDIR ? type : S_IFREG);
         if (entry.hasSize) {
             uds.fastInsert(KIO::UDSEntry::UDS_SIZE, entry.size);
         }
@@ -109,32 +111,23 @@ KIO::WorkerResult DwarfsWorker::listDir(const QUrl &url)
         return KIO::WorkerResult::fail(KIO::ERR_MALFORMED_URL, resolved.error);
     }
 
-    const ListResult result = listImage(resolved.imagePath);
-    if (!result.ok) {
-        return backendFailure(result, url);
-    }
-
-    // The image root is the image itself; every other path is a directory inside
-    // it. A path that is not in the listing is a genuine not-found rather than an
-    // empty directory.
     if (resolved.innerPath != QLatin1String("/")) {
-        const ListedEntry *self = entryAt(result.entries, resolved.innerPath);
-        if (self == nullptr) {
-            return KIO::WorkerResult::fail(
-                KIO::ERR_DOES_NOT_EXIST,
+        const auto self = lookupEntry(resolved.imagePath, resolved.innerPath);
+        if (!self.ok) return backendFailure(self, url);
+        const auto *entry = entryAt(self.entries, resolved.innerPath);
+        if (!entry)
+            return KIO::WorkerResult::fail(KIO::ERR_DOES_NOT_EXIST,
                 i18n("no such path in image: %1", resolved.innerPath));
-        }
-        if (!self->isDir) {
-            return KIO::WorkerResult::fail(
-                KIO::ERR_IS_FILE,
+        if (!entry->isDir)
+            return KIO::WorkerResult::fail(KIO::ERR_IS_FILE,
                 i18n("%1 is not a directory inside the image", resolved.innerPath));
-        }
     }
+    const auto result = listDirectory(resolved.imagePath, resolved.innerPath);
+    if (!result.ok) return backendFailure(result, url);
 
-    const QVector<ListedEntry> children = childrenOf(result.entries, resolved.innerPath);
     KIO::UDSEntryList list;
-    list.reserve(children.size());
-    for (const ListedEntry &entry : children) {
+    list.reserve(result.entries.size());
+    for (const ListedEntry &entry : result.entries) {
         list.append(toUdsEntry(entry));
     }
 
@@ -254,15 +247,14 @@ KIO::WorkerResult DwarfsWorker::get(const QUrl &url)
     // Stream in bounded chunks rather than loading the whole file: an image can
     // hold something far larger than should ever be resident, and Dolphin will ask
     // for all of it.
-    QString readError;
+    qulonglong processed = 0;
     const bool readOk = streamFile(file.localPath, [&](const QByteArray &chunk) {
         data(chunk);
+        processed += chunk.size();
+        processedSize(processed);
         return true;
     });
-
-    // Release regardless of outcome: this is the only place the temp file is
-    // cleaned up, so returning early above would leak it.
-    releaseMaterialised(file);
+    // The materialised file owns its temporary directory until scope exit.
 
     if (!readOk) {
         return KIO::WorkerResult::fail(
@@ -319,9 +311,15 @@ KIO::WorkerResult DwarfsWorker::copy(const QUrl &src,
         if (result.errorKind == QLatin1String("Cancelled")) {
             return KIO::WorkerResult::fail(KIO::ERR_USER_CANCELED, result.error);
         }
-        if (result.errorKind == QLatin1String("DestinationPermissions")) {
-            return KIO::WorkerResult::fail(KIO::ERR_CANNOT_CHMOD, result.error);
-        }
+        if (result.errorKind == QLatin1String("DestinationPermissions"))
+            return KIO::WorkerResult::fail(KIO::ERR_WRITE_ACCESS_DENIED, result.error);
+        if (result.errorKind == QLatin1String("DestinationFull"))
+            return KIO::WorkerResult::fail(KIO::ERR_DISK_FULL, result.error);
+        if (result.errorKind == QLatin1String("DestinationUnavailable"))
+            return KIO::WorkerResult::fail(KIO::ERR_CANNOT_WRITE, result.error);
+        if (result.errorKind == QLatin1String("CopyOutcomeUnconfirmed")
+            || result.errorKind == QLatin1String("CleanupUnconfirmed"))
+            return KIO::WorkerResult::fail(KIO::ERR_WORKER_DEFINED, result.error);
         return backendFailure(result.errorKind, result.error, src);
     }
 

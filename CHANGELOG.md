@@ -2,6 +2,15 @@
 
 This file records release changes.
 
+## 1.1.1
+
+- Keep the two newest companion releases per KDE Linux image, preserving active
+  and pending boot selections during cleanup.
+
+- Refuse to overwrite an existing package staging directory.
+- Validate integrity-check arguments and preserve CLI option values.
+- Improve archive search feedback, file browsing and lock handling.
+
 ## 1.1.0
 
 - Open images directly in Dolphin from Utility, including paths with spaces or

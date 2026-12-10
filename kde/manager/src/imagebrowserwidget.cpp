@@ -148,8 +148,10 @@ ImageBrowserWidget::ImageBrowserWidget(QWidget *parent) : QWidget(parent)
     layout->addLayout(bar);
 
     m_findBar = new QWidget(this);
-    auto *findLayout = new QHBoxLayout(m_findBar);
-    findLayout->setContentsMargins(0, 0, 0, 0);
+    auto *findPanel = new QVBoxLayout(m_findBar);
+    findPanel->setContentsMargins(0, 0, 0, 0);
+    auto *findLayout = new QHBoxLayout;
+    findPanel->addLayout(findLayout);
     m_findText = new QLineEdit(m_findBar);
     m_findText->setObjectName(QStringLiteral("imageFindText"));
     m_findText->setPlaceholderText(i18n("Find a file or folder by name"));
@@ -160,6 +162,7 @@ ImageBrowserWidget::ImageBrowserWidget(QWidget *parent) : QWidget(parent)
     search->setText(i18n("Find"));
     search->setEnabled(false);
     auto *close = new QToolButton(m_findBar);
+    close->setObjectName(QStringLiteral("imageFindClose"));
     close->setIcon(QIcon::fromTheme(QStringLiteral("dialog-close")));
     close->setToolTip(i18n("Close Find"));
     close->setAccessibleName(i18n("Close Find"));
@@ -172,13 +175,20 @@ ImageBrowserWidget::ImageBrowserWidget(QWidget *parent) : QWidget(parent)
     findLayout->addWidget(search);
     findLayout->addWidget(m_reveal);
     findLayout->addWidget(close);
+    m_findError = new QLabel(m_findBar);
+    m_findError->setObjectName(QStringLiteral("imageFindError"));
+    m_findError->setTextFormat(Qt::PlainText);
+    m_findError->setWordWrap(true);
+    m_findError->hide();
+    findPanel->addWidget(m_findError);
     m_findBar->hide();
     layout->addWidget(m_findBar);
     connect(m_find, &QToolButton::clicked, this, &ImageBrowserWidget::showFind);
     connect(search, &QToolButton::clicked, this, &ImageBrowserWidget::startSearch);
     connect(m_findText, &QLineEdit::returnPressed, this, &ImageBrowserWidget::startSearch);
-    connect(m_findText, &QLineEdit::textChanged, this, [search](const QString &text) {
-        search->setEnabled(!text.trimmed().isEmpty() && !text.contains(QLatin1Char('/')));
+    connect(m_findText, &QLineEdit::textChanged, this, [this, search](const QString &text) {
+        m_findError->hide();
+        search->setEnabled(!text.trimmed().isEmpty());
     });
     connect(m_reveal, &QToolButton::clicked, this, &ImageBrowserWidget::revealSelection);
     connect(close, &QToolButton::clicked, this, &ImageBrowserWidget::closeFind);
@@ -280,6 +290,7 @@ void ImageBrowserWidget::setImage(const QString &path)
     m_ready = false;
     m_image = path;
     m_identity = identity();
+    m_findError->hide();
     if (changed) {
         m_directory = QStringLiteral("/");
         m_history.clear();
@@ -312,7 +323,13 @@ void ImageBrowserWidget::showFind()
 void ImageBrowserWidget::startSearch()
 {
     const auto query = m_findText->text();
-    if (m_image.isEmpty() || query.trimmed().isEmpty() || query.contains(QLatin1Char('/'))) return;
+    if (m_image.isEmpty()) return;
+    if (query.trimmed().isEmpty() || query.contains(QLatin1Char('/')) || query.toUtf8().size() > 4096) {
+        m_findError->setText(i18n("Enter a filename search term without slashes (up to 4096 UTF-8 bytes)."));
+        m_findError->show();
+        return;
+    }
+    m_findError->hide();
     m_query = query;
     m_revealPath.clear();
     load();
@@ -320,6 +337,7 @@ void ImageBrowserWidget::startSearch()
 
 void ImageBrowserWidget::closeFind()
 {
+    m_findError->hide();
     m_findBar->hide();
     m_findText->clear();
     if (!m_query.isEmpty()) navigate(m_directory, false);

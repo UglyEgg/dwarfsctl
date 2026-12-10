@@ -148,6 +148,8 @@ public:
     }
     directory = fs::path("/proc/self/fd") / std::to_string(fd);
   }
+  CopyStaging(const CopyStaging &) = delete;
+  CopyStaging &operator=(const CopyStaging &) = delete;
   ~CopyStaging() { if (fd >= 0) ::close(fd); }
   fs::path directory;
 private:
@@ -204,9 +206,14 @@ struct UsageNode {
 
 UsageNode summarize_usage(J const &node, std::string const &parent,
                           size_t depth) {
-  auto name = node.value("name", "");
-  bool directory = node.value("type", "") == "directory";
-  auto path = parent.empty() ? "/" : parent + (parent == "/" ? "" : "/") + name;
+  const bool visibleNode = depth <= kUsageMaxDepth;
+  const bool visibleChildren = depth < kUsageMaxDepth;
+  const bool directory = node.value("type", "") == "directory";
+  std::string name, path;
+  if (visibleNode) {
+    name = node.value("name", "");
+    path = parent.empty() ? "/" : parent + (parent == "/" ? "" : "/") + name;
+  }
   UsageNode out;
   out.files = directory ? 0 : 1;
   out.directories = directory && depth > 0 ? 1 : 0;
@@ -215,32 +222,37 @@ UsageNode summarize_usage(J const &node, std::string const &parent,
 
   std::vector<UsageNode> children;
   if (directory && node.contains("inodes") && node["inodes"].is_array()) {
-    children.reserve(node["inodes"].size());
+    if (visibleChildren)
+      children.reserve(node["inodes"].size());
     for (auto const &child : node["inodes"]) {
       auto summary = summarize_usage(child, path, depth + 1);
       out.bytes += summary.bytes;
       out.files += summary.files;
       out.directories += summary.directories;
-      children.push_back(std::move(summary));
+      if (visibleChildren)
+        children.push_back(std::move(summary));
     }
   }
 
+  if (!visibleNode)
+    return out;
   out.json = {{"name", name},
               {"path", path},
               {"type", directory ? "directory" : "file"},
               {"size", out.bytes},
               {"files", out.files},
               {"directories", out.directories}};
-  if (directory && depth < kUsageMaxDepth) {
-    std::sort(children.begin(), children.end(), [](auto const &a, auto const &b) {
-      if (a.bytes != b.bytes)
-        return a.bytes > b.bytes;
-      return a.json.value("name", "") < b.json.value("name", "");
-    });
+  if (directory && visibleChildren) {
     J visible = J::array();
     size_t keep = children.size();
     if (keep > kUsageMaxChildren)
       keep = kUsageMaxChildren - 1;
+    std::partial_sort(children.begin(), children.begin() + keep, children.end(),
+                      [](auto const &a, auto const &b) {
+      if (a.bytes != b.bytes)
+        return a.bytes > b.bytes;
+      return a.json.value("name", "") < b.json.value("name", "");
+    });
     for (size_t i = 0; i < keep; ++i)
       visible.push_back(children[i].json);
     if (keep < children.size()) {
@@ -326,7 +338,8 @@ J read_command(Input const &in, Config const &) {
     fs::path dest = output_path(in.positions[2]);
     if (path_exists(dest) && !in.has("force"))
       throw Error(4, "destination exists; pass --force to overwrite", {{"reason", "destination_exists"}});
-    if (inner.empty() || inner == "/")
+    const auto first = inner.find_first_not_of('/');
+    if (first == std::string::npos)
       throw Error(4, "expected a file path inside the image");
     for (auto const &p : fs::path(inner))
       if (p == "." || p == "..")
@@ -341,7 +354,7 @@ J read_command(Input const &in, Config const &) {
       outputMode = mode;
     }
     CopyStaging ownedStaging(dest.parent_path());
-    Temp tmp(ownedStaging.directory);
+    Temp tmp(ownedStaging.directory, dest);
     auto r = engine("cat", {image.string(), inner}, tmp.path);
     require_success(r);
     auto bytes = fs::file_size(tmp.path);
@@ -356,10 +369,10 @@ J read_command(Input const &in, Config const &) {
       if (failure)
         throw Error(9, "cannot set output permissions for " + dest.string() + ": " +
                            std::strerror(failure),
-                    {{"reason", "destination_permissions"}, {"errno", failure}});
+                    {{"reason", "destination_permissions"}, {"errno", failure},
+                     {"destination", dest.string()}});
     }
     publish(tmp.path, dest, in.has("force"));
-    auto first = inner.find_first_not_of('/');
     return {{"inner_path", inner},
             {"dest", in.positions[2]},
             {"bytes", bytes},
@@ -447,8 +460,13 @@ J read_command(Input const &in, Config const &) {
   }
   if (in.command == "fsck") {
     std::vector<std::string> args{"--json", "--detail=7", "-i", image.string()};
-    auto extra = in.many("arg");
-    args.insert(args.end(), extra.begin(), extra.end());
+    for (const auto &option : in.many("arg")) {
+      if (option != "--check-integrity")
+        throw Error(2, "unsupported fsck option: " + option);
+      if (args.back() == option)
+        throw Error(2, "duplicate fsck option: " + option);
+      args.push_back(option);
+    }
     auto r = engine("dwarfsck", args);
     require_success(r);
     if (!r.out.isEmpty())
@@ -589,7 +607,7 @@ J build_command(Input const &in, Config const &cfg) {
       throw Error(4, "preview staging directory has no active lease");
     reclaim_abandoned_previews(dest.parent_path(), stage);
   }
-  Temp temp(stage.empty() ? dest.parent_path() : stage);
+  Temp temp(stage.empty() ? dest.parent_path() : stage, dest);
   actual[3] = temp.path.string();
 
   // List mode only visits explicitly selected entries. It cannot be combined
