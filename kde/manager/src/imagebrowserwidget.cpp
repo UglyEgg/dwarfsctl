@@ -274,13 +274,22 @@ ImageBrowserWidget::ImageBrowserWidget(QWidget *parent) : QWidget(parent)
         if (!isReady()) return;
         const auto index = m_view->indexAt(point).siblingAtColumn(0);
         if (index.data(TypeRole).toUInt() != S_IFREG) return;
-        const auto path = index.data(PathRole).toString();
-        QMenu menu(this);
-        if (isPreviewPhoto(path))
-            menu.addAction(i18n("Preview Photo"), this, [this, path] { Q_EMIT fileActivated(path); });
+        const bool preview = isPreviewPhoto(index.data(PathRole).toString());
+        if (!preview && !m_defaultOpenAvailable) return;
+        auto *menu = new QMenu(this);
+        connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+        const QPersistentModelIndex entry(index);
+        const auto activateEntry = [this, entry](bool defaultOpen) {
+            if (!entry.isValid() || !isReady()) return;
+            const auto path = entry.data(PathRole).toString();
+            if (defaultOpen) Q_EMIT defaultOpenRequested(path);
+            else Q_EMIT fileActivated(path);
+        };
+        if (preview)
+            menu->addAction(i18n("Preview Photo"), this, [activateEntry] { activateEntry(false); });
         if (m_defaultOpenAvailable)
-            menu.addAction(i18n("Open in Default App"), this, [this, path] { Q_EMIT defaultOpenRequested(path); });
-        if (!menu.isEmpty()) menu.exec(m_view->viewport()->mapToGlobal(point));
+            menu->addAction(i18n("Open in Default App"), this, [activateEntry] { activateEntry(true); });
+        menu->popup(m_view->viewport()->mapToGlobal(point));
     });
     connect(m_up, &QToolButton::clicked, this, [this] { navigate(parentPath(m_directory)); });
     connect(m_back, &QToolButton::clicked, this, [this] {

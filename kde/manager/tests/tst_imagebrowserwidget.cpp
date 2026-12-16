@@ -3,6 +3,7 @@
 #include "imagebrowserwidget.h"
 #include "photopreview.h"
 #include <QDialog>
+#include <QMenu>
 #include <QPushButton>
 #include <KLocalizedString>
 #include <QAction>
@@ -97,6 +98,29 @@ print(json.dumps(dict(ok=True,command='ls',details=dict(entries=entries))))
         QCOMPARE(browser.previewPhotos(), (QStringList{QStringLiteral("/zebra.JPG"), QStringLiteral("/apple.png")}));
         browser.setImage({});
         QVERIFY(browser.previewPhotos().isEmpty());
+    }
+    void photoMenuRejectsAnEntryAfterModelReset()
+    {
+        ImageBrowserWidget browser;
+        browser.resize(600, 400);
+        browser.show();
+        browser.setImage(image(QStringLiteral("photos")));
+        QTRY_VERIFY_WITH_TIMEOUT(browser.isReady(), 5000);
+        auto *tree = view(browser);
+        const auto model = tree->model();
+        const auto matches = model->match(model->index(0, 0), Qt::DisplayRole,
+                                          QStringLiteral("apple.png"), 1, Qt::MatchExactly);
+        QCOMPARE(matches.size(), 1);
+        const auto position = tree->visualRect(matches.first()).center();
+        QSignalSpy activated(&browser, &ImageBrowserWidget::fileActivated);
+        QVERIFY(QMetaObject::invokeMethod(tree, "customContextMenuRequested", Q_ARG(QPoint, position)));
+        auto *menu = browser.findChild<QMenu *>();
+        QVERIFY(menu);
+        QCOMPARE(menu->actions().size(), 1);
+        browser.setImage({});
+        menu->actions().first()->trigger();
+        QCOMPARE(activated.count(), 0);
+        menu->close();
     }
     void previewDecodesPhotosAndExtractsTheCurrentItem()
     {
