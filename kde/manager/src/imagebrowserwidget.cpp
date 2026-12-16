@@ -3,6 +3,8 @@
 #include "imagebrowserwidget.h"
 #include "dwarfsctljob.h"
 #include "backendquery.h"
+#include "photopreview.h"
+#include <QMenu>
 #include <KLocalizedString>
 #include <QAction>
 #include <QHeaderView>
@@ -144,6 +146,13 @@ ImageBrowserWidget::ImageBrowserWidget(QWidget *parent) : QWidget(parent)
     m_find->setToolTip(i18n("Find in Image"));
     m_find->setAccessibleName(i18n("Find in Image"));
     bar->addWidget(m_find);
+    auto *preview = new QToolButton(this);
+    preview->setObjectName(QStringLiteral("previewPhotoButton"));
+    preview->setIcon(QIcon::fromTheme(QStringLiteral("image-x-generic")));
+    preview->setToolTip(i18n("Preview Photo"));
+    preview->setAccessibleName(i18n("Preview Photo"));
+    preview->setEnabled(false);
+    bar->addWidget(preview);
     bar->addWidget(m_extract);
     layout->addLayout(bar);
 
@@ -232,13 +241,46 @@ ImageBrowserWidget::ImageBrowserWidget(QWidget *parent) : QWidget(parent)
         m_reveal->setEnabled(!m_query.isEmpty() && isReady()
                             && m_view->selectionModel()->selectedRows().size() == 1);
     });
-    connect(m_view, &QTreeView::doubleClicked, this, [this](const QModelIndex &index) {
+    const auto activate = [this](const QModelIndex &index) {
         if (!isReady()) return;
         const auto name = index.siblingAtColumn(0);
         const auto path = name.data(PathRole).toString();
         const auto type = name.data(TypeRole).toUInt();
         if (type == S_IFDIR) navigate(path);
         else if (type == S_IFREG) Q_EMIT fileActivated(path);
+    };
+    const auto selectedPhoto = [this] {
+        if (!isReady()) return QString{};
+        const auto rows = m_view->selectionModel()->selectedRows();
+        if (rows.size() != 1 || rows.first().data(TypeRole).toUInt() != S_IFREG) return QString{};
+        const auto path = rows.first().data(PathRole).toString();
+        return isPreviewPhoto(path) ? path : QString{};
+    };
+    connect(this, &ImageBrowserWidget::selectionChanged, preview, [preview, selectedPhoto] {
+        preview->setEnabled(!selectedPhoto().isEmpty());
+    });
+    connect(preview, &QToolButton::clicked, this, [this, selectedPhoto] {
+        const auto path = selectedPhoto();
+        if (!path.isEmpty()) Q_EMIT fileActivated(path);
+    });
+    connect(m_view, &QTreeView::doubleClicked, this, activate);
+    for (const auto key : {Qt::Key_Return, Qt::Key_Enter}) {
+        auto *shortcut = new QShortcut(QKeySequence(key), m_view);
+        shortcut->setContext(Qt::WidgetShortcut);
+        connect(shortcut, &QShortcut::activated, this, [this, activate] { activate(m_view->currentIndex()); });
+    }
+    m_view->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_view, &QTreeView::customContextMenuRequested, this, [this](const QPoint &point) {
+        if (!isReady()) return;
+        const auto index = m_view->indexAt(point).siblingAtColumn(0);
+        if (index.data(TypeRole).toUInt() != S_IFREG) return;
+        const auto path = index.data(PathRole).toString();
+        QMenu menu(this);
+        if (isPreviewPhoto(path))
+            menu.addAction(i18n("Preview Photo"), this, [this, path] { Q_EMIT fileActivated(path); });
+        if (m_defaultOpenAvailable)
+            menu.addAction(i18n("Open in Default App"), this, [this, path] { Q_EMIT defaultOpenRequested(path); });
+        if (!menu.isEmpty()) menu.exec(m_view->viewport()->mapToGlobal(point));
     });
     connect(m_up, &QToolButton::clicked, this, [this] { navigate(parentPath(m_directory)); });
     connect(m_back, &QToolButton::clicked, this, [this] {
@@ -272,6 +314,18 @@ QStringList ImageBrowserWidget::selectedPaths() const
     }
     return result;
 }
+QStringList ImageBrowserWidget::previewPhotos() const
+{
+    QStringList paths;
+    if (!isReady()) return paths;
+    for (int row = 0; row < m_proxy->rowCount(); ++row) {
+        const auto index = m_proxy->index(row, 0);
+        const auto path = index.data(PathRole).toString();
+        if (index.data(TypeRole).toUInt() == S_IFREG && isPreviewPhoto(path)) paths.append(path);
+    }
+    return paths;
+}
+
 void ImageBrowserWidget::cancel()
 {
     m_readRetry->cancel();

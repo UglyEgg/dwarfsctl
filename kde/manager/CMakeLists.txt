@@ -19,7 +19,7 @@ include(KDECompilerSettings)
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../common)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets DBus)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets DBus Concurrent)
 find_package(KF6CoreAddons REQUIRED)
 find_package(KF6I18n REQUIRED)
 find_package(KF6KIO REQUIRED)
@@ -39,6 +39,7 @@ add_library(dwarfsctl-manager-ui STATIC
     src/managerwindow.h
     src/imagebrowserwidget.cpp
     src/imagebrowserwidget.h
+    src/photopreview.cpp
     ${PLUGIN_SRC}/extractionfeedback.cpp
     ${PLUGIN_SRC}/extractionfeedback.h
     ../common/operationstatus.cpp
@@ -75,7 +76,7 @@ target_include_directories(dwarfsctl-manager-ui PUBLIC
 )
 target_compile_definitions(dwarfsctl-manager-ui PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(dwarfsctl-manager-ui PUBLIC
-    Qt6::Core Qt6::Widgets Qt6::DBus
+    Qt6::Core Qt6::Widgets Qt6::DBus Qt6::Concurrent
     KF6::CoreAddons KF6::I18n KF6::JobWidgets KF6::Notifications
     KF6::KIOCore KF6::KIOWidgets KF6::KIOFileWidgets KF6::WidgetsAddons
 )

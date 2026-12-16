@@ -29,9 +29,13 @@ public:
     bool isReady() const;
     void setExtractAction(QAction *action);
     void showFind();
+    QStringList previewPhotos() const;
+    auto listedImageIdentity() const { return m_identity; }
+    void setDefaultOpenAvailable(bool available) { m_defaultOpenAvailable = available; }
 Q_SIGNALS:
     void selectionChanged();
     void fileActivated(const QString &innerPath);
+    void defaultOpenRequested(const QString &innerPath);
 private:
     void navigate(const QString &path, bool remember = true, const QString &reveal = {});
     void startSearch();
@@ -52,6 +56,7 @@ private:
     dwarfsplugin::BackendReadRetry *m_readRetry = nullptr;
     quint64 m_generation = 0;
     bool m_ready = false;
+    bool m_defaultOpenAvailable = false;
     QPointer<dwarfsplugin::DwarfsctlJob> m_job;
     QTreeView *m_view;
     ImageEntryModel *m_model;

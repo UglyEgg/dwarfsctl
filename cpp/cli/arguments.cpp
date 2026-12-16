@@ -14,7 +14,7 @@ static const std::map<std::string, CommandSpec> commands{
       {"force", "overwrite-output", "yes", "dry-run", "preview"},
       {"mkdwarfs-arg"}}},
     {"ls", {1, 1, {"path"}, {"children-only", "entry-only"}, {}}},
-    {"cat", {3, 3, {"output-mode"}, {"force"}, {}}},
+    {"cat", {3, 3, {"output-mode", "max-bytes"}, {"force"}, {}}},
     {"find", {1, 1, {"name"}, {}, {}}},
     {"peek", {1, 1, {}, {}, {}}},
     {"usage", {1, 1, {}, {}, {}}},

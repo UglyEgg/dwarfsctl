@@ -285,6 +285,13 @@ with tempfile.TemporaryDirectory(prefix='dwarfsctl-cpp-') as tmp:
     stdout,stderr=proc.communicate(timeout=30)
     assert observed and proc.returncode==0,(stdout,stderr)
     assert json.loads(stdout)['details']['summary']['files']==14
+    samples = [json.loads(line) for line in stderr.splitlines() if b'"event":"build_metrics"' in line]
+    assert samples, stderr
+    assert all(('files_total' in event) == ('input_bytes' in event) for event in samples)
+    assert all(event['files_processed'] >= 0 and event['bytes_read'] >= 0
+               and event['bytes_written'] >= 0 for event in samples)
+    assert samples[-1]['files_total'] >= samples[-1]['files_processed']
+    assert samples[-1]['input_bytes'] > 0 and samples[-1]['bytes_written'] > 0
     assert not Path(str(img)+'.meta.json').exists()
     import re
     advertised={o['opt'] for c in schema['schema']['categories'] for o in c['options']}
@@ -308,6 +315,18 @@ with tempfile.TemporaryDirectory(prefix='dwarfsctl-cpp-') as tmp:
     extracted = root / 'search-match'
     run('extract', search_image, extracted, '--path=' + details['entries'][0]['path'])
     assert (extracted / 'nested' / 'Cafe\u0301 [*].txt').read_text() == 'literal match'
+    member = details['entries'][0]['path']
+    limited = root / 'limited-copy'
+    run('cat', search_image, member, limited, '--max-bytes', '13')
+    assert limited.read_bytes() == b'literal match'
+    run('cat', search_image, member, limited, '--force', '--max-bytes', '12', code=4)
+    assert limited.read_bytes() == b'literal match'
+    missing = root / 'oversized-copy'
+    run('cat', search_image, member, missing, '--max-bytes', '12', code=4)
+    assert not missing.exists()
+    for limit in ('0', '-1', '18446744073709551616', '12x'):
+        run('cat', search_image, member, missing, '--max-bytes=' + limit, code=2)
+    assert not list(root.glob('.dwarfsctl-*'))
     assert run('find', search_image, '--name', '--help')['entries'][0]['path'] == '/--help'
     assert run('find', search_image, '--name=loop')['entries'][0]['is_dir'] is False
     assert run('find', search_image, '--name=report')['truncated']

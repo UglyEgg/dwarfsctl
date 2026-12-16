@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "buildfeedback.h"
+#include <QProgressBar>
 #include "managerwindow.h"
 #include "imagebrowserwidget.h"
 #include "imagehistory.h"
@@ -244,6 +246,40 @@ private Q_SLOTS:
         QVERIFY(m_mountAgent.waitForReadyRead(3000));
         QCOMPARE(m_mountAgent.readLine().trimmed(), QByteArray("ready"));
     }
+    void buildProgressShowsTotalsOnlyAfterScanning()
+    {
+        dwarfsplugin::BuildFeedback dialog(QStringLiteral("/tmp/progress-test.dwarfs"));
+        auto *panel = dialog.findChild<QFrame *>(QStringLiteral("buildLiveMetrics"));
+        auto *fileCount = dialog.findChild<QLabel *>(QStringLiteral("buildFilesProcessed"));
+        auto *ratio = dialog.findChild<QLabel *>(QStringLiteral("buildProvisionalRatio"));
+        auto *bar = dialog.findChild<QProgressBar *>(QStringLiteral("operationProgress"));
+        QVERIFY(panel->isHidden());
+        QJsonObject sample{
+            {QStringLiteral("files_processed"), 2},
+            {QStringLiteral("bytes_read"), 0},
+            {QStringLiteral("bytes_written"), 0},
+        };
+        dialog.progressSample(sample);
+        QVERIFY(!panel->isHidden());
+        QCOMPARE(fileCount->text(), QLocale().toString(2));
+        QCOMPARE(ratio->text(), i18n("Pending"));
+        QCOMPARE(bar->maximum(), 0);
+        sample.insert(QStringLiteral("files_total"), 4);
+        sample.insert(QStringLiteral("input_bytes"), 1000);
+        sample.insert(QStringLiteral("bytes_read"), 500);
+        sample.insert(QStringLiteral("bytes_written"), 200);
+        dialog.phase(QStringLiteral("compressing"));
+        dialog.progressSample(sample);
+        QCOMPARE(fileCount->text(), i18n("%1 / %2", QLocale().toString(2), QLocale().toString(4)));
+        QCOMPARE(ratio->text(), i18n("%1:1", QLocale().toString(2.5, 'f', 2)));
+        QCOMPARE(bar->value(), 50);
+        dialog.phase(QStringLiteral("verifying"));
+        QCOMPARE(bar->maximum(), 0);
+        dialog.cancelled();
+        dialog.progressSample(sample);
+        QVERIFY(panel->isHidden());
+    }
+
     void cleanupTestCase()
     {
         m_mountAgent.terminate();

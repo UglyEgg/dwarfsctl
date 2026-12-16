@@ -109,9 +109,11 @@ mode and size. Size is in bytes when available and null when unknown.
 .B cat IMAGE INNER_PATH DEST
 .RB [ --force ]
 .RI [ --output-mode " OCTAL"]
+.RI [ --max-bytes " BYTES"]
 .PP
 When specified, the octal output mode is applied before publication. A failure
 to apply it leaves the destination unchanged.
+--max-bytes refuses regular files larger than the given positive byte limit before copying.
 Extract one file. Filename whitespace is significant. Quote paths in the shell.
 A complete output is staged beside DEST. Without --force, publication refuses
 existing destinations, including those created while extraction runs.

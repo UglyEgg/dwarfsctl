@@ -42,6 +42,12 @@ folders, then choose **Extract Selected…**. Choose **Extract All…** for the 
 image. Both actions create a new folder inside your chosen destination and keep
 the original folder paths; existing folders are never overwritten.
 
+In **Files**, double-click a JPEG or PNG, or select it and choose **Preview
+Photo**. Use **Previous** and **Next** to step through photos in the current
+folder or search results. **Extract Photo…** saves the displayed file with its
+original folder path. The preview works on an unmounted image in the native
+package, Flatpak and AppImage.
+
 Press **Ctrl+F** for **Find in Image** to search filenames across the whole
 image without mounting it. Select a result to reveal it in its folder or
 extract it directly.

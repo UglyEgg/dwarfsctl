@@ -355,7 +355,16 @@ J read_command(Input const &in, Config const &) {
     }
     CopyStaging ownedStaging(dest.parent_path());
     Temp tmp(ownedStaging.directory, dest);
-    auto r = engine("cat", {image.string(), inner}, tmp.path);
+    std::vector<std::string> readerArgs{image.string(), inner};
+    if (in.has("max-bytes")) {
+      const auto raw = in.get("max-bytes");
+      uint64_t limit = 0;
+      const auto [end, error] = std::from_chars(raw.data(), raw.data() + raw.size(), limit);
+      if (error != std::errc() || end != raw.data() + raw.size() || limit == 0)
+        throw Error(2, "invalid file size limit");
+      readerArgs.push_back(raw);
+    }
+    auto r = engine("cat", readerArgs, tmp.path);
     require_success(r);
     auto bytes = fs::file_size(tmp.path);
     if (outputMode) {

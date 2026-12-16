@@ -208,6 +208,7 @@ static void runResolvedDwarfsctlJob(QWidget *parentWidget,
 
     if (feedback) {
         QObject::connect(job, &DwarfsctlJob::buildPhase, feedback, &dwarfsplugin::BuildFeedback::phase);
+        QObject::connect(job, &DwarfsctlJob::buildMetrics, feedback, &dwarfsplugin::BuildFeedback::progressSample);
         QObject::connect(feedback, &dwarfsplugin::BuildFeedback::cancelRequested,
                          job, [job] { job->kill(KJob::EmitResult); }, Qt::QueuedConnection);
     }
