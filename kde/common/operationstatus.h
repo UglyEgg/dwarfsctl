@@ -15,6 +15,7 @@ public:
         const QString &textObjectName = QStringLiteral("operationStatusText"));
     void begin(const QString &text);
     void phase(const QString &text);
+    void updateReadProgress(int percent);
     void cancelling();
     void succeed(const QString &text);
     void fail(const QString &text);

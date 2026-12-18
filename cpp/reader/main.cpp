@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <iostream>
 #include <functional>
 #include <map>
@@ -109,7 +110,8 @@ int main(int argc, char **argv) {
           "expected an image and a reader command");
     std::string_view command(argv[1]);
     if ((command == "inspect" && argc != 3) ||
-        ((command == "cat" || command == "extract") && argc != 4) ||
+        (command == "cat" && argc != 4 && argc != 5) ||
+        (command == "extract" && argc != 4) ||
         (command == "ls" && argc != 5) || (command == "find" && argc != 4) ||
         (command == "extract-selected" && argc < 5) ||
         (command != "inspect" && command != "cat" && command != "extract" &&
@@ -188,6 +190,16 @@ int main(int argc, char **argv) {
         throw std::invalid_argument("no regular file at requested image path");
       auto inode = entry->inode();
       auto size = fs.getattr(inode).size();
+      if (size < 0) throw std::invalid_argument("invalid image member size");
+      if (argc == 5) {
+        const std::string_view raw(argv[4]);
+        uint64_t limit = 0;
+        const auto [end, error] = std::from_chars(raw.data(), raw.data() + raw.size(), limit);
+        if (error != std::errc() || end != raw.data() + raw.size() || limit == 0)
+          throw std::invalid_argument("invalid file size limit");
+        if (static_cast<uint64_t>(size) > limit)
+          throw std::invalid_argument("image member exceeds the file size limit");
+      }
       std::array<char, 128 * 1024> buffer;
       dwarfs::file_off_t offset = 0;
       while (offset < size) {

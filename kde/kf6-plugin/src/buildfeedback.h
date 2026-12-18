@@ -18,6 +18,7 @@ public:
     ~BuildFeedback() override;
     QString previewStage() const;
     void phase(const QString &value);
+    void progressSample(const QJsonObject &sample);
     void complete(const Envelope &env);
     void published(const Envelope &env);
     void publishFailed(const QString &message, const Envelope &env = {});
@@ -37,6 +38,7 @@ private:
     bool m_closeWhenStopped = false;
     bool m_preview = false;
     bool m_publishing = false;
+    bool m_finalizing = false;
     QString m_output;
     QString m_candidate;
     qint64 m_measuredBytes = 0;
@@ -45,6 +47,11 @@ private:
     Envelope m_envelope;
     dwarfsctl_kde::OperationStatus *m_status;
     QLabel *m_summary;
+    QFrame *m_liveMetrics;
+    QLabel *m_filesProcessed;
+    QLabel *m_inputRead;
+    QLabel *m_imageWritten;
+    QLabel *m_liveRatio;
     QFrame *m_metrics;
     QLabel *m_originalValue;
     QLabel *m_imageValue;

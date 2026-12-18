@@ -42,6 +42,12 @@ folders, then choose **Extract Selected…**. Choose **Extract All…** for the 
 image. Both actions create a new folder inside your chosen destination and keep
 the original folder paths; existing folders are never overwritten.
 
+In **Files**, double-click a JPEG or PNG, or select it and choose **Preview
+Photo**. Use **Previous** and **Next** to step through photos in the current
+folder or search results. **Extract Photo…** saves the displayed file with its
+original folder path. The preview works on an unmounted image in the native
+package, Flatpak and AppImage.
+
 Press **Ctrl+F** for **Find in Image** to search filenames across the whole
 image without mounting it. Select a result to reveal it in its folder or
 extract it directly.
@@ -105,7 +111,7 @@ Download the bundle from the release page. For Flatpak, first configure
 [Flathub](https://flathub.org/setup), then install the downloaded file:
 
 ```sh
-flatpak install --user ./DwarFS-Utility-1.1.1-x86_64.flatpak
+flatpak install --user ./DwarFS-Utility-1.2.0-x86_64.flatpak
 flatpak run org.quest.entropy.dwarfsctl.Utility
 ```
 
@@ -113,10 +119,10 @@ For AppImage, make the file executable and run it. It requires FUSE support;
 if that is unavailable, use the extract-and-run option:
 
 ```sh
-chmod +x ./DwarFS-Utility-1.1.1-x86_64.AppImage
-./DwarFS-Utility-1.1.1-x86_64.AppImage
+chmod +x ./DwarFS-Utility-1.2.0-x86_64.AppImage
+./DwarFS-Utility-1.2.0-x86_64.AppImage
 # Without FUSE:
-./DwarFS-Utility-1.1.1-x86_64.AppImage --appimage-extract-and-run
+./DwarFS-Utility-1.2.0-x86_64.AppImage --appimage-extract-and-run
 ```
 
 To add its launcher and task icon, run the AppImage with `--install-desktop`

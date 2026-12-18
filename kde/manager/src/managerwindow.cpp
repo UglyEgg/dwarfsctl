@@ -7,6 +7,7 @@
 #include "buildfeedback.h"
 #include "extractionfeedback.h"
 #include "imagebrowserwidget.h"
+#include "photopreview.h"
 #include "imagehistory.h"
 #include "imagelabel.h"
 #include "fileidentity.h"
@@ -469,8 +470,26 @@ DwarfsManagerWindow::DwarfsManagerWindow(QWidget *parent, Mode mode)
     m_fileBrowser->setExtractAction(m_extractSelectedAction);
     m_imageViews->addTab(m_fileBrowser, QIcon::fromTheme(QStringLiteral("view-list-details")), i18n("Files"));
     connect(m_fileBrowser, &ImageBrowserWidget::selectionChanged, this, &DwarfsManagerWindow::updateActions);
-    if (!m_standalone)
-        connect(m_fileBrowser, &ImageBrowserWidget::fileActivated, this, &DwarfsManagerWindow::openImageFile);
+    m_fileBrowser->setDefaultOpenAvailable(!m_standalone);
+    connect(m_fileBrowser, &ImageBrowserWidget::defaultOpenRequested, this, &DwarfsManagerWindow::openImageFile);
+    connect(m_fileBrowser, &ImageBrowserWidget::fileActivated, this, [this](const QString &path) {
+        if (!isPreviewPhoto(path)) {
+            if (!m_standalone) openImageFile(path);
+            else statusBar()->showMessage(i18n("Preview is available for JPEG and PNG photos. Use Extract Selected to save other files."), 5000);
+            return;
+        }
+        if (m_busy || m_operationBusy || m_fileBrowser->imagePath() != currentImage()) return;
+        const auto image = currentImage();
+        const auto identity = m_fileBrowser->listedImageIdentity();
+        const auto photos = m_fileBrowser->previewPhotos();
+        if (!identity || !photos.contains(path)) return;
+        showPhotoPreview(this, image, photos, path, *identity, [this, image, identity](const QString &selected) {
+            if (currentImage() == image && dwarfsctl_kde::fileIdentity(image) == identity)
+                startExtraction({selected});
+            else
+                showInlineError(i18n("The image changed. Select the photo again."));
+        });
+    });
 
     auto *contentsPage = new QWidget(m_imageViews);
     auto *contentsLayout = new QVBoxLayout(contentsPage);
@@ -1262,7 +1281,7 @@ void DwarfsManagerWindow::loadFileBrowser()
 
 void DwarfsManagerWindow::openImageFile(const QString &innerPath)
 {
-    if (m_busy || m_operationBusy || !m_fileBrowser->isReady() || m_fileBrowser->imagePath() != currentImage()) return;
+    if (m_standalone || m_busy || m_operationBusy || !m_fileBrowser->isReady() || m_fileBrowser->imagePath() != currentImage()) return;
     QUrl url;
     url.setScheme(QStringLiteral("dwarfs"));
     url.setPath(currentImage() + innerPath, QUrl::DecodedMode);
@@ -1469,6 +1488,7 @@ void DwarfsManagerWindow::createImage()
             {options.preview ? i18n("Measure DwarFS Image") : i18n("Create DwarFS Image"), jobArguments, config.build_timeout_ms, false}, this);
         KJobWidgets::setWindow(job, this);
         connect(job, &dwarfsplugin::DwarfsctlJob::buildPhase, feedback, &dwarfsplugin::BuildFeedback::phase);
+        connect(job, &dwarfsplugin::DwarfsctlJob::buildMetrics, feedback, &dwarfsplugin::BuildFeedback::progressSample);
         connect(feedback, &dwarfsplugin::BuildFeedback::cancelRequested,
                 job, [job] { job->kill(KJob::EmitResult); }, Qt::QueuedConnection);
         connect(job, &KJob::result, this, [this, job, feedback, output = options.outputPath, preview = options.preview](KJob *) {

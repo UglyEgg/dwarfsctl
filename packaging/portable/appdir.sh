@@ -37,6 +37,7 @@ required_plugins=(
     platformthemes/libqxdgdesktopportal.so
     iconengines/libqsvgicon.so
     imageformats/libqsvg.so
+    imageformats/libqjpeg.so
 )
 plugin_dependencies=()
 for plugin in "${required_plugins[@]}"; do

@@ -68,6 +68,32 @@ BuildFeedback::BuildFeedback(const QString &output, QWidget *parent, bool previe
     m_status->begin(preview ? i18n("Measuring image…") : i18n("Preparing image…"));
     layout->addWidget(m_status);
 
+    m_liveMetrics = new QFrame(this);
+    m_liveMetrics->setObjectName(QStringLiteral("buildLiveMetrics"));
+    m_liveMetrics->setFrameShape(QFrame::StyledPanel);
+    auto *liveGrid = new QGridLayout(m_liveMetrics);
+    liveGrid->setColumnStretch(0, 1);
+    liveGrid->setColumnStretch(1, 1);
+    auto liveValue = [&](int row, int column, const QString &caption, const QString &objectName) {
+        liveGrid->addWidget(new QLabel(caption, m_liveMetrics), row * 2, column);
+        auto *label = new QLabel(m_liveMetrics);
+        label->setTextFormat(Qt::PlainText);
+        label->setObjectName(objectName);
+        QFont font = label->font();
+        font.setBold(true);
+        label->setFont(font);
+        liveGrid->addWidget(label, row * 2 + 1, column);
+        return label;
+    };
+    m_filesProcessed = liveValue(0, 0, i18n("Files processed"), QStringLiteral("buildFilesProcessed"));
+    m_inputRead = liveValue(0, 1, i18n("Input read"), QStringLiteral("buildInputRead"));
+    m_inputRead->setToolTip(i18n("Bytes read for compression so far. Deduplication and sparse files can reduce the amount read."));
+    m_imageWritten = liveValue(1, 0, i18n("Image written"), QStringLiteral("buildImageWritten"));
+    m_liveRatio = liveValue(1, 1, i18n("Compression ratio (provisional)"), QStringLiteral("buildProvisionalRatio"));
+    m_liveRatio->setToolTip(i18n("Input bytes read divided by output bytes written so far. Buffered output and image metadata affect this value."));
+    m_liveMetrics->hide();
+    layout->addWidget(m_liveMetrics);
+
     m_metrics = new QFrame(this);
     m_metrics->setObjectName(QStringLiteral("buildMetrics"));
     m_metrics->setFrameShape(QFrame::StyledPanel);
@@ -113,11 +139,12 @@ BuildFeedback::BuildFeedback(const QString &output, QWidget *parent, bool previe
 
     m_summary = new QLabel(preview
         ? i18n("A temporary image will be built and measured. You can then create it without building it again, or close this preview to discard it.")
-        : output, this);
+        : QString{}, this);
     m_summary->setTextFormat(Qt::PlainText);
     m_summary->setWordWrap(true);
     m_summary->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_summary->setObjectName(QStringLiteral("buildSummary"));
+    m_summary->setVisible(preview);
     layout->addWidget(m_summary);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close | QDialogButtonBox::Cancel, this);
     m_close = buttons->button(QDialogButtonBox::Close);
@@ -176,11 +203,39 @@ void BuildFeedback::phase(const QString &value)
 {
     if (value == QLatin1String("scanning")) m_status->phase(i18n("Scanning files…"));
     else if (value == QLatin1String("compressing")) m_status->phase(i18n("Compressing files…"));
-    else if (value == QLatin1String("metadata")) m_status->phase(i18n("Writing image metadata…"));
-    else if (value == QLatin1String("verifying")) m_status->phase(i18n("Checking the completed image…"));
+    else if (value == QLatin1String("metadata") || value == QLatin1String("verifying")) {
+        m_finalizing = true;
+        m_status->updateReadProgress(-1);
+        m_status->phase(value == QLatin1String("metadata") ? i18n("Writing image metadata…")
+                                                          : i18n("Checking the completed image…"));
+    }
+}
+void BuildFeedback::progressSample(const QJsonObject &sample)
+{
+    if (m_status->state() != dwarfsctl_kde::OperationStatus::State::Running || m_publishing) return;
+    const auto count = sample.value(QStringLiteral("files_processed")).toInteger(-1);
+    const auto total = sample.value(QStringLiteral("files_total")).toInteger(-1);
+    const auto read = sample.value(QStringLiteral("bytes_read")).toInteger(-1);
+    const auto input = sample.value(QStringLiteral("input_bytes")).toInteger(-1);
+    const auto written = sample.value(QStringLiteral("bytes_written")).toInteger(-1);
+    if (count < 0 || read < 0 || written < 0) return;
+    const QLocale locale;
+    m_filesProcessed->setText(total >= count
+        ? i18n("%1 / %2", locale.toString(count), locale.toString(total)) : locale.toString(count));
+    m_inputRead->setText(input >= read
+        ? i18n("%1 of %2", locale.formattedDataSize(read), locale.formattedDataSize(input))
+        : locale.formattedDataSize(read));
+    m_imageWritten->setText(locale.formattedDataSize(written));
+    m_liveRatio->setText(read > 0 && written > 0
+        ? i18n("%1:1", locale.toString(double(read) / double(written), 'f', 2)) : i18n("Pending"));
+    if (!m_finalizing && input > 0 && read <= input)
+        m_status->updateReadProgress(int(100.0 * double(read) / double(input)));
+    m_liveMetrics->show();
 }
 void BuildFeedback::finish()
 {
+    m_liveMetrics->hide();
+    m_summary->show();
     m_cancel->hide();
     m_close->setEnabled(true);
     m_close->setDefault(true);
@@ -248,7 +303,7 @@ void BuildFeedback::complete(const Envelope &env)
     }
     m_typeSection->setVisible(row > 0);
     m_metrics->show();
-    m_summary->setText(created ? i18n("Saved to: %1", m_output) : i18n("Would save as: %1", m_output));
+    m_summary->setText(created ? i18n("Saved as %1", output.fileName()) : i18n("Would save as %1", output.fileName()));
     m_status->succeed(created ? i18n("Image created successfully") : i18n("Measured preview complete — no image was created"));
     finish();
     if (!env.warnings.isEmpty() || !env.warning_objects.isEmpty())
@@ -279,7 +334,7 @@ void BuildFeedback::published(const Envelope &env)
     m_candidate.clear();
     discardStage();
     m_status->succeed(i18n("Image created successfully"));
-    m_summary->setText(i18n("Saved to: %1", m_output));
+    m_summary->setText(i18n("Saved as %1", output.fileName()));
     m_reveal->show();
     m_reveal->setEnabled(true);
     finish();

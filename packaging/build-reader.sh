@@ -29,12 +29,15 @@ if [[ ! -d "$build/dwarfs-$version" ]]; then
 fi
 # Apply our pinned compatibility change strictly; accept an already patched tree.
 compat_patch="$repo/packaging/patches/dwarfs-$version-selected-directories.patch"
-if patch --dry-run --silent --fuzz=0 --forward -p1 -d "$build/dwarfs-$version" < "$compat_patch"; then
-    patch --batch --fuzz=0 --forward -p1 -d "$build/dwarfs-$version" < "$compat_patch"
-elif ! patch --dry-run --silent --fuzz=0 --reverse -p1 -d "$build/dwarfs-$version" < "$compat_patch"; then
-    echo "DwarFS compatibility patch does not match the source tree" >&2
-    exit 1
-fi
+metrics_patch="$repo/packaging/patches/dwarfs-$version-build-metrics.patch"
+for reader_patch in "$compat_patch" "$metrics_patch"; do
+    if patch --dry-run --silent --fuzz=0 --forward -p1 -d "$build/dwarfs-$version" < "$reader_patch"; then
+        patch --batch --fuzz=0 --forward -p1 -d "$build/dwarfs-$version" < "$reader_patch"
+    elif ! patch --dry-run --silent --fuzz=0 --reverse -p1 -d "$build/dwarfs-$version" < "$reader_patch"; then
+        echo "DwarFS compatibility patch does not match the source tree" >&2
+        exit 1
+    fi
+done
 cmake -S "$build/dwarfs-$version" -B "$build/cmake" -G Ninja \
     -DZSTD_STATIC_LIB=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
     -DCMAKE_INSTALL_PREFIX=/usr -DDWARFSCTL_READER_SOURCE="$repo/cpp/reader" \
@@ -58,7 +61,9 @@ if [[ $# -ge 2 ]]; then
     fi
     # Ship the pinned source archive, compatibility patch, and all notices.
     install -Dm644 "$archive" "$stage/usr/share/dwarfsctl/sources/dwarfs-$version.tar.xz"
-    install -Dm644 "$compat_patch" "$stage/usr/share/dwarfsctl/sources/$(basename "$compat_patch")"
+    for reader_patch in "$compat_patch" "$metrics_patch"; do
+        install -Dm644 "$reader_patch" "$stage/usr/share/dwarfsctl/sources/$(basename "$reader_patch")"
+    done
     install -Dm644 "$repo/packaging/patches/dwarfs-$version-extraction-names.patch" \
         "$stage/usr/share/dwarfsctl/sources/dwarfs-$version-extraction-names.patch"
 fi

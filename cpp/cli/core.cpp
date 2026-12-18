@@ -129,6 +129,11 @@ Run execute(std::string const &program, std::vector<std::string> const &args,
   bool structuredOverflow = false;
   const bool building = !args.empty() && args[0] == "mkdwarfs" &&
                         std::find(args.begin(), args.end(), "-i") != args.end();
+  if (building) {
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("DWARFSCTL_BUILD_TELEMETRY"), QStringLiteral("1"));
+    proc.setProcessEnvironment(environment);
+  }
   const bool structured = program == engine_path() && !args.empty() &&
       (args[0] == "inspect" || args[0] == "ls" || args[0] == "find" || args[0] == "version" ||
        (args[0] == "dwarfsck" && std::find(args.begin(), args.end(), "--json") != args.end()) ||
@@ -162,6 +167,11 @@ Run execute(std::string const &program, std::vector<std::string> const &args,
       while ((newline = pending.indexOf('\n', start)) >= 0) {
         const auto line = QByteArrayView(pending).sliced(start, newline - start);
         start = newline + 1;
+        if (line.startsWith("{\"event\":\"build_metrics\",")) {
+          auto sample = J::parse(line.begin(), line.end(), nullptr, false);
+          if (sample.is_object()) std::cerr << sample.dump() << std::endl;
+          continue;
+        }
         std::string next;
         if (line.contains("scanning ")) next = "scanning";
         else if (line.contains("building blocks") || line.contains("compression to finish") || line.contains("segmenting/blockifying")) next = "compressing";

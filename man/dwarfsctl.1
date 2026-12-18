@@ -1,4 +1,4 @@
-.TH DWARFSCTL 1 "2026-11-24" "dwarfsctl 1.1.1" "User Commands"
+.TH DWARFSCTL 1 "2026-12-17" "dwarfsctl 1.2.0" "User Commands"
 .SH NAME
 dwarfsctl \- JSON backend and KDE integration for DwarFS images
 .SH SYNOPSIS
@@ -109,9 +109,11 @@ mode and size. Size is in bytes when available and null when unknown.
 .B cat IMAGE INNER_PATH DEST
 .RB [ --force ]
 .RI [ --output-mode " OCTAL"]
+.RI [ --max-bytes " BYTES"]
 .PP
 When specified, the octal output mode is applied before publication. A failure
 to apply it leaves the destination unchanged.
+--max-bytes refuses regular files larger than the given positive byte limit before copying.
 Extract one file. Filename whitespace is significant. Quote paths in the shell.
 A complete output is staged beside DEST. Without --force, publication refuses
 existing destinations, including those created while extraction runs.

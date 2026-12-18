@@ -1,0 +1,53 @@
+--- a/include/dwarfs/writer/internal/progress.h
++++ b/include/dwarfs/writer/internal/progress.h
+@@ -89,6 +89,7 @@
+   std::atomic<uint64_t> total_bytes_read{0};
+   std::atomic<file_size_t> current_size{0};
+   std::atomic<file_off_t> current_offset{0};
++  std::atomic<bool> input_scan_complete{false};
+   std::atomic<size_t> files_found{0};
+   std::atomic<size_t> files_scanned{0};
+   std::atomic<size_t> dirs_found{0};
+--- a/src/writer/scanner.cpp
++++ b/src/writer/scanner.cpp
+@@ -738,6 +738,8 @@
+            << ") in " << prog.duplicate_files << "/" << prog.files_found
+            << " duplicate files";
+ 
++  prog.input_scan_complete.store(true);
++
+   auto frag_info = im.fragment_category_info();
+ 
+   if (auto catmgr = options_.inode.categorizer_mgr) {
+--- a/src/writer/console_writer.cpp
++++ b/src/writer/console_writer.cpp
+@@ -21,6 +21,7 @@
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+ 
++#include <cstdlib>
+ #include <algorithm>
+ #include <array>
+ #include <cstring>
+@@ -205,6 +206,21 @@
+ }
+ 
+ void console_writer::update(writer_progress& prog, bool last) {
++  if (opts_.display == NORMAL && std::getenv("DWARFSCTL_BUILD_TELEMETRY")) {
++    auto const& p = prog.get_internal();
++    const bool scanned = p.input_scan_complete.load();
++    const auto counts = fmt::format(
++        R"("files_processed":{},"bytes_read":{},"bytes_written":{})",
++        p.files_scanned.load(), p.total_bytes_read.load(),
++        p.compressed_size.load());
++    const auto totals = scanned
++        ? fmt::format(R"(,"files_total":{},"input_bytes":{})",
++                      p.files_found.load(), p.original_size.load())
++        : std::string{};
++    std::lock_guard lock(log_mutex());
++    write_nolock(fmt::format(
++        R"({{"event":"build_metrics",{}{}}})" "\n", counts, totals));
++  }
+   if (opts_.progress == NONE && !last) {
+     return;
+   }

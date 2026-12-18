@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "imagebrowserwidget.h"
+#include "photopreview.h"
+#include <QDialog>
+#include <QMenu>
+#include <QPushButton>
 #include <KLocalizedString>
 #include <QAction>
 #include <QFile>
@@ -42,9 +46,15 @@ private Q_SLOTS:
         QFile script(m_directory.filePath(QStringLiteral("backend")));
         QVERIFY(script.open(QIODevice::WriteOnly));
         script.write(R"PY(#!/usr/bin/python3
-import json,sys,time,os
+import json,sys,time,os,shutil
 if sys.argv[1]=='config':
     print(json.dumps(dict(ok=True,details=dict(command_timeout_ms=300000,build_timeout_ms=0,open_after_mount=True))))
+    sys.exit()
+if sys.argv[1]=='cat':
+    _,_,image,member,dest,limit,value=sys.argv
+    assert (limit,value)==('--max-bytes','33554432')
+    shutil.copyfile(os.path.join(os.path.dirname(image),member.lstrip('/')),dest)
+    print(json.dumps(dict(ok=True,command='cat',details={})))
     sys.exit()
 if sys.argv[1]=='find':
     query=sys.argv[2].removeprefix('--name=')
@@ -63,6 +73,7 @@ if os.path.basename(image)=='slow': time.sleep(0.4)
 def e(name,mode,size=None):
     return dict(name=name,path=('/' if path=='/' else path+'/')+name,mode=mode,is_dir=mode in (16877,41471),size=size)
 entries=[e('folder',16877),e('large',33188,1000),e('<b>[*] Ω.dwarfs',33188,9),e('link',41471,4),e('socket',49645)] if path=='/' else []
+if os.path.basename(image)=='photos': entries=[e('zebra.JPG',33188,100),e('apple.png',33188,10),e('link.jpeg',41471,4),e('folder.png',16877),e('note.txt',33188,5)]
 if os.path.basename(image)=='searchable' and path=='/folder': entries=[e('report [*].txt',33188,32)]
 if os.path.basename(image) in ('wide','invalid-wide'): entries=[e('entry-%05d'%i,33188,i) for i in range(2048)]
 if os.path.basename(image)=='invalid-wide': entries[-1]=entries[0]
@@ -77,6 +88,78 @@ print(json.dumps(dict(ok=True,command='ls',details=dict(entries=entries))))
         qputenv("DWARFSCTL_BIN", script.fileName().toUtf8());
     }
     void cleanupTestCase() { qputenv("DWARFSCTL_BIN", m_original); }
+    void previewNavigationUsesSortedRegularPhotos()
+    {
+        ImageBrowserWidget browser;
+        browser.setImage(image(QStringLiteral("photos")));
+        QTRY_VERIFY_WITH_TIMEOUT(browser.isReady(), 5000);
+        QCOMPARE(browser.previewPhotos(), (QStringList{QStringLiteral("/apple.png"), QStringLiteral("/zebra.JPG")}));
+        view(browser)->sortByColumn(1, Qt::DescendingOrder);
+        QCOMPARE(browser.previewPhotos(), (QStringList{QStringLiteral("/zebra.JPG"), QStringLiteral("/apple.png")}));
+        browser.setImage({});
+        QVERIFY(browser.previewPhotos().isEmpty());
+    }
+    void photoMenuRejectsAnEntryAfterModelReset()
+    {
+        ImageBrowserWidget browser;
+        browser.resize(600, 400);
+        browser.show();
+        browser.setImage(image(QStringLiteral("photos")));
+        QTRY_VERIFY_WITH_TIMEOUT(browser.isReady(), 5000);
+        auto *tree = view(browser);
+        const auto model = tree->model();
+        const auto matches = model->match(model->index(0, 0), Qt::DisplayRole,
+                                          QStringLiteral("apple.png"), 1, Qt::MatchExactly);
+        QCOMPARE(matches.size(), 1);
+        const auto position = tree->visualRect(matches.first()).center();
+        QSignalSpy activated(&browser, &ImageBrowserWidget::fileActivated);
+        QVERIFY(QMetaObject::invokeMethod(tree, "customContextMenuRequested", Q_ARG(QPoint, position)));
+        auto *menu = browser.findChild<QMenu *>();
+        QVERIFY(menu);
+        QCOMPARE(menu->actions().size(), 1);
+        browser.setImage({});
+        menu->actions().first()->trigger();
+        QCOMPARE(activated.count(), 0);
+        menu->close();
+    }
+    void previewDecodesPhotosAndExtractsTheCurrentItem()
+    {
+        QWidget parent;
+        const auto archive = image(QStringLiteral("preview-fixture"));
+        QImage photo(31, 17, QImage::Format_RGB32);
+        photo.fill(Qt::red);
+        QVERIFY(photo.save(m_directory.filePath(QStringLiteral("first.png"))));
+        QVERIFY(photo.save(m_directory.filePath(QStringLiteral("last.jpg"))));
+        QFile corrupt(m_directory.filePath(QStringLiteral("bad.png")));
+        QVERIFY(corrupt.open(QIODevice::WriteOnly));
+        corrupt.write("broken");
+        corrupt.close();
+        QString extracted;
+        const QStringList photos{QStringLiteral("/first.png"), QStringLiteral("/bad.png"), QStringLiteral("/last.jpg")};
+        showPhotoPreview(&parent, archive, photos, photos.first(), *dwarfsctl_kde::fileIdentity(archive),
+                         [&extracted](const QString &path) { extracted = path; });
+        auto *dialog = parent.findChild<QDialog *>();
+        QVERIFY(dialog);
+        auto labelShown = [dialog](const QString &text) {
+            for (auto *label : dialog->findChildren<QLabel *>())
+                if (label->text() == text) return true;
+            return false;
+        };
+        auto button = [dialog](const QString &text) -> QPushButton * {
+            for (auto *item : dialog->findChildren<QPushButton *>())
+                if (item->text() == text) return item;
+            return nullptr;
+        };
+        QVERIFY(button(i18n("Next")));
+        QVERIFY(button(i18n("Extract Photo…")));
+        QTRY_VERIFY_WITH_TIMEOUT(labelShown(i18n("%1 × %2 pixels", 31, 17)), 5000);
+        button(i18n("Next"))->click();
+        QTRY_VERIFY_WITH_TIMEOUT(labelShown(i18n("This file is not a readable JPEG or PNG photo.")), 5000);
+        button(i18n("Next"))->click();
+        QTRY_VERIFY_WITH_TIMEOUT(labelShown(i18n("%1 × %2 pixels", 31, 17)), 5000);
+        button(i18n("Extract Photo…"))->click();
+        QTRY_COMPARE(extracted, photos.last());
+    }
     void orderingSelectionAndNavigation()
     {
         ImageBrowserWidget browser;

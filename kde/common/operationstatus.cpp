@@ -39,6 +39,7 @@ void OperationStatus::begin(const QString &text)
 {
     m_state = State::Running;
     m_text->setText(text);
+    m_progress->resetFormat();
     m_progress->setRange(0, 0);
     m_progress->show();
     m_clock.start();
@@ -49,6 +50,18 @@ void OperationStatus::begin(const QString &text)
 void OperationStatus::phase(const QString &text)
 {
     if (m_state == State::Running) m_text->setText(text);
+}
+void OperationStatus::updateReadProgress(int percent)
+{
+    if (m_state != State::Running) return;
+    if (percent < 0) {
+        m_progress->resetFormat();
+        m_progress->setRange(0, 0);
+        return;
+    }
+    m_progress->setRange(0, 100);
+    m_progress->setFormat(i18n("%p% of input bytes read"));
+    m_progress->setValue(percent);
 }
 void OperationStatus::cancelling()
 {

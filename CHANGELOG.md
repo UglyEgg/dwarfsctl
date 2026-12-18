@@ -2,6 +2,15 @@
 
 This file records release changes.
 
+## 1.2.0
+
+- Show file counts, input reads, image writes and a provisional compression
+  ratio while creating or measuring an image. Totals appear after scanning.
+
+- Preview JPEG and PNG photos from the Utility Files tab without mounting an
+  image. Step through photos in the current folder or search results and extract
+  an individual photo from the preview.
+
 ## 1.1.1
 
 - Keep the two newest companion releases per KDE Linux image, preserving active

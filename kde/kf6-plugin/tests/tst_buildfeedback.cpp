@@ -20,6 +20,7 @@ private Q_SLOTS:
         output.close();
         QPointer<BuildFeedback> window = new BuildFeedback(output.fileName());
         QVERIFY(window->isVisible());
+        QVERIFY(window->findChild<QLabel *>(QStringLiteral("buildSummary"))->isHidden());
         window->phase(QStringLiteral("compressing"));
         QVERIFY(window->findChild<QLabel *>(QStringLiteral("buildStatus"))->text().contains(QStringLiteral("Compressing")));
         Envelope env;
@@ -27,6 +28,7 @@ private Q_SLOTS:
         env.details.insert(QStringLiteral("summary"), QJsonObject{{QStringLiteral("files"), 3}, {QStringLiteral("original_bytes"), 4096}, {QStringLiteral("image_bytes"), 1024}, {QStringLiteral("elapsed_ms"), 2300}});
         window->complete(env);
         QVERIFY(window->findChild<QLabel *>(QStringLiteral("buildSummary"))->text().contains(QStringLiteral("example.dwarfs")));
+        QVERIFY(!window->findChild<QLabel *>(QStringLiteral("buildSummary"))->text().contains(directory.path()));
         QCOMPARE(window->findChild<QProgressBar *>(QStringLiteral("buildSavingsBar"))->value(), 75);
         QVERIFY(window->isVisible());
         QCoreApplication::processEvents();

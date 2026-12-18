@@ -14,8 +14,10 @@ The pinned DwarFS build applies `patches/dwarfs-0.15.10-selected-directories.pat
 to preserve empty directories during selected extraction. The option defaults
 to upstream behavior and is enabled only by the selected-extraction wrapper.
 The build also applies `patches/dwarfs-0.15.10-extraction-names.patch` to reject
-unsafe stored filename components on every extraction path. The package includes
-both patches beside the original DwarFS source archive.
+unsafe stored filename components on every extraction path.
+The build applies `patches/dwarfs-0.15.10-build-metrics.patch` for live writer
+counters. The package includes these patches beside the original DwarFS source
+archive.
 
 Fedora builds target release 45 and default to the host CPU architecture. The
 Fedora build targets are x86-64 and ARM64, and CI builds and installs both. The

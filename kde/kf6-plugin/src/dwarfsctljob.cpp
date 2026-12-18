@@ -465,6 +465,10 @@ void DwarfsctlJob::readOutput(QProcess::ProcessChannel channel)
                 const QPointer<DwarfsctlJob> guard(this);
                 Q_EMIT buildPhase(obj.value(QStringLiteral("phase")).toString());
                 if (!guard) return;
+            } else if (obj.value(QStringLiteral("event")).toString() == QLatin1String("build_metrics")) {
+                const QPointer<DwarfsctlJob> guard(this);
+                Q_EMIT buildMetrics(obj);
+                if (!guard) return;
             }
         }
         if (m_progressBuffer.size() > 65536) m_progressBuffer.clear();

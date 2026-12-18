@@ -45,6 +45,7 @@ public:
 
 Q_SIGNALS:
     void buildPhase(const QString &phase);
+    void buildMetrics(const QJsonObject &sample);
 
 private:
     void readOutput(QProcess::ProcessChannel channel);
