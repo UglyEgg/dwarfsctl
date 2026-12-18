@@ -2,7 +2,7 @@
 
 This file records release changes.
 
-## Unreleased
+## 1.2.0
 
 - Show file counts, input reads, image writes and a provisional compression
   ratio while creating or measuring an image. Totals appear after scanning.
