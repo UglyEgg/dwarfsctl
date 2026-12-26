@@ -7,7 +7,7 @@
 class QCloseEvent;
 class QLabel;
 class QPushButton;
-namespace dwarfsctl_kde { class OperationStatus; }
+namespace dwarfsctl_kde { struct IntegrityHistory; class OperationStatus; }
 namespace dwarfsplugin {
 class DwarfsctlJob;
 class BannerWidget;
@@ -24,6 +24,9 @@ protected:
 private:
     void start();
     void requestCancel();
+    void launch(const dwarfsctl_kde::IntegrityHistory &history);
+    quint64 m_request = 0;
+    bool m_preparing = false;
     QString m_imagePath;
     Envelope m_lastEnv;
     bool m_hasEnv = false;

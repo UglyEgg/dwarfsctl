@@ -47,6 +47,7 @@ private:
     QStringList m_profiles;
     KMessageWidget* m_message = nullptr;
     QCheckBox* m_openAfterMount = nullptr;
+    QCheckBox* m_rememberDestination = nullptr;
     QSpinBox* m_recentLimit = nullptr;
     QCheckBox* m_advancedUser = nullptr;
     QCheckBox* m_useCustomProfile = nullptr;

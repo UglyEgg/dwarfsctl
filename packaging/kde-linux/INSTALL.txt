@@ -1,7 +1,7 @@
 SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 SPDX-License-Identifier: GPL-3.0-or-later
 
-DwarFSctl 1.2.0 — KDE Linux native integration preview
+DwarFSctl 1.5.0 — KDE Linux native integration preview
 
 This archive contains DwarFS Utility, the Plasma tray, mounting and Dolphin
 integration. A separate Flatpak or AppImage is optional, not required.
@@ -37,14 +37,14 @@ already trust. An isolated verification keyring avoids modifying your usual one:
     gpg --homedir ./dwarfsctl-verification --fingerprint
     gpg --homedir ./dwarfsctl-verification --verify SHA256SUMS.asc SHA256SUMS
     gpg --homedir ./dwarfsctl-verification --verify \
-      dwarfsctl-kde-linux-1.2.0-x86_64.tar.gz.asc \
-      dwarfsctl-kde-linux-1.2.0-x86_64.tar.gz
+      dwarfsctl-kde-linux-1.5.0-x86_64.tar.gz.asc \
+      dwarfsctl-kde-linux-1.5.0-x86_64.tar.gz
     sha256sum --check --ignore-missing SHA256SUMS
 
 Require a valid signature from the fingerprint above, and an OK checksum for
 this archive. Stop on any error. Only then extract it and enter its directory:
-    tar -xzf dwarfsctl-kde-linux-1.2.0-x86_64.tar.gz
-    cd dwarfsctl-kde-linux-1.2.0
+    tar -xzf dwarfsctl-kde-linux-1.5.0-x86_64.tar.gz
+    cd dwarfsctl-kde-linux-1.5.0
     python3 -I installer/trust.py check --source installer
 
 INSTALL
@@ -73,8 +73,8 @@ The normal-user downloader uses this direct HTTPS origin:
 Choose a new download directory for each attempt:
     python3 -I /var/lib/dwarfsctl-companion/control/updates.py \
       --base-url https://dwfs.entropy.quest/updates/kde-linux/testing/x86-64/ \
-      --output "$HOME/dwarfsctl-update-1.2.0"
-    sh installer/install.sh update "$HOME/dwarfsctl-update-1.2.0"
+      --output "$HOME/dwarfsctl-update-1.5.0"
+    sh installer/install.sh update "$HOME/dwarfsctl-update-1.5.0"
 
 Administrator approval stages the authenticated matching-image payload.
 Restart when convenient to activate a changed payload. Staging does not replace

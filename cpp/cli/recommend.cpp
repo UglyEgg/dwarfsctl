@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core.h"
+#include "compressionsample.h"
 #include <algorithm>
 #include <fstream>
 #include <set>
@@ -7,14 +8,7 @@ namespace ctl {
 static uint64_t number(J const &p, char const *key) {
   return p[key].get<uint64_t>();
 }
-J recommend(Input const &in) {
-  auto goal = in.get("goal", "balanced"), cache = in.get("cache", "on");
-  if (goal != "smallest" && goal != "balanced" && goal != "fastest-browse" &&
-      goal != "fast-build")
-    throw Error(2, "unknown recommendation goal");
-  if (cache != "on" && cache != "off")
-    throw Error(2, "cache must be on or off");
-  fs::path root = in.positions[0];
+static J inspectSource(fs::path const &root, CompressionSample *sample = nullptr) {
   std::error_code root_error;
   auto st = fs::symlink_status(root, root_error);
   if (root_error || !fs::is_directory(st) || fs::is_symlink(st))
@@ -54,10 +48,7 @@ J recommend(Input const &in) {
     }
     std::vector<fs::path> paths;
     for (; it != end; it.increment(ec)) {
-      if (ec) {
-        add("unreadable");
-        break;
-      }
+      cancellation_point();
       if (!budget) {
         p["truncated"] = true;
         return;
@@ -65,8 +56,13 @@ J recommend(Input const &in) {
       --budget;
       paths.push_back(it->path());
     }
+    if (ec) {
+      add("unreadable");
+      return;
+    }
     std::sort(paths.begin(), paths.end());
     for (auto const &path : paths) {
+      cancellation_point();
       auto type = fs::symlink_status(path, ec);
       if (ec) {
         add("unreadable");
@@ -83,6 +79,8 @@ J recommend(Input const &in) {
           add("unreadable");
           continue;
         }
+        if (sample && size)
+          sample->include(path.lexically_relative(root), size);
         add("files");
         add("total_bytes", size);
         if (number(p, "sampled_files") < 512) {
@@ -101,6 +99,32 @@ J recommend(Input const &in) {
     }
   };
   walk(root, 0);
+  return p;
+}
+
+J estimate(Input const &in) {
+  fs::path root = in.positions[0];
+  while (root.has_relative_path() && root.filename().empty())
+    root = root.parent_path();
+  CompressionSample sample(root);
+  auto profile = inspectSource(root, &sample);
+  auto result = sample.measure();
+  result["schema"] = "dwarfsctl.sample.v1";
+  result["partial"] = profile.at("truncated").get<bool>() ||
+                      number(profile, "unreadable") || number(profile, "skipped_special") ||
+                      number(profile, "skipped_symlinks") || sample.limited();
+  return result;
+}
+
+J recommend(Input const &in) {
+  auto goal = in.get("goal", "balanced"), cache = in.get("cache", "on");
+  if (goal != "smallest" && goal != "balanced" && goal != "fastest-browse" &&
+      goal != "fast-build")
+    throw Error(2, "unknown recommendation goal");
+  if (cache != "on" && cache != "off")
+    throw Error(2, "cache must be on or off");
+  fs::path root = in.positions[0];
+  J p = inspectSource(root);
   int level, bits;
   std::string compression, reason;
   if (goal == "smallest") {

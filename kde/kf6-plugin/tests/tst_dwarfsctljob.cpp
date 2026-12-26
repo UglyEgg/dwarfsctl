@@ -580,14 +580,9 @@ os.write(2,b'{"event":"build_progress","phase":"complete"}\n')
         const auto executable = directory.filePath(QStringLiteral("crashed-backend"));
         QFile script(executable);
         QVERIFY(script.open(QIODevice::WriteOnly));
-        // Disable core dumping inside the child, without changing host policy.
-        script.write(R"PY(#!/usr/bin/python3
-import ctypes,os,resource,signal
-library=ctypes.CDLL(None)
-assert library.prctl(4,0,0,0,0)==0 and library.prctl(3,0,0,0,0)==0
-resource.setrlimit(resource.RLIMIT_CORE,(0,0))
-os.kill(os.getpid(),signal.SIGSEGV)
-)PY");
+        // Exercise QProcess::CrashExit without interpreter imports or a core
+        // dump competing with the short deadline for this job.
+        script.write("#!/bin/sh\nkill -KILL $$\n");
         script.close();
         QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
         const auto original = qgetenv("DWARFSCTL_BIN");

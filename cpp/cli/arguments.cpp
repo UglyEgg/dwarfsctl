@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core.h"
 #include <set>
+#include <charconv>
 namespace ctl {
 struct CommandSpec {
   int min, max;
@@ -15,7 +16,7 @@ static const std::map<std::string, CommandSpec> commands{
       {"mkdwarfs-arg"}}},
     {"ls", {1, 1, {"path"}, {"children-only", "entry-only"}, {}}},
     {"cat", {3, 3, {"output-mode", "max-bytes"}, {"force"}, {}}},
-    {"find", {1, 1, {"name"}, {}, {}}},
+    {"find", {1, 1, {"name", "offset", "type"}, {}, {}}},
     {"peek", {1, 1, {}, {}, {}}},
     {"usage", {1, 1, {}, {}, {}}},
     {"extract", {2, 2, {"arg", "path"}, {}, {"arg", "path"}}},
@@ -39,6 +40,7 @@ static const std::map<std::string, CommandSpec> commands{
     {"config mkdwarfs-profiles delete", {1, 1, {}, {}, {}}},
     {"config mkdwarfs-profiles validate", {0, 0, {"arg"}, {}, {"arg"}}},
     {"mkdwarfs schema", {0, 0, {}, {"include-long-help"}, {}}},
+    {"mkdwarfs estimate", {1, 1, {}, {}, {}}},
     {"mkdwarfs recommend", {1, 1, {"goal", "cache"}, {}, {}}},
     {"tools schema", {0, 0, {}, {}, {}}}};
 std::vector<std::string> command_paths() {
@@ -147,6 +149,15 @@ Input parse(QStringList const &raw) {
       in.positions.size() > static_cast<size_t>(spec.max))
     throw Error(2, "wrong number of arguments for " + in.command);
   if (in.command == "find") {
+    const auto type = in.get("type", "all");
+    if (type != "all" && type != "file" && type != "folder")
+      throw Error(2, "--type must be all, file or folder");
+    const auto offset = in.get("offset", "0");
+    size_t start{};
+    const auto end = offset.data() + offset.size();
+    const auto parsed = std::from_chars(offset.data(), end, start);
+    if (parsed.ec != std::errc{} || parsed.ptr != end)
+      throw Error(2, "--offset must be a non-negative integer");
     const auto name = in.get("name");
     if (name.size() > 4096 || name.find('/') != std::string::npos || qs(name).trimmed().isEmpty())
       throw Error(2, "--name requires a filename search term without slashes (up to 4096 UTF-8 bytes)");

@@ -24,6 +24,7 @@ public:
     void publishFailed(const QString &message, const Envelope &env = {});
     void failed(const QString &message = {}, const Envelope &env = {});
     void cancelled();
+    void cancelling();
 Q_SIGNALS:
     void cancelRequested();
     void createRequested(const QString &candidate, qint64 measuredBytes);

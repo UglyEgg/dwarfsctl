@@ -27,7 +27,9 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QSizePolicy>
 #include <QTimer>
@@ -102,6 +104,39 @@ QString goalLabel(const QString &goal)
     if (goal == QStringLiteral("fast-build"))
         return i18n("Fastest creation");
     return i18n("Balanced");
+}
+
+QString sampleDescription(const QJsonObject &data)
+{
+    const auto bytes = data.value(QStringLiteral("sampled_bytes")).toInt(-1);
+    const auto files = data.value(QStringLiteral("sampled_files")).toInt(-1);
+    const auto fast = data.value(QStringLiteral("fast_bytes")).toInt(-1);
+    const auto balanced = data.value(QStringLiteral("balanced_bytes")).toInt(-1);
+    const auto partial = data.value(QStringLiteral("partial"));
+    if (data.value(QStringLiteral("schema")).toString() != QLatin1String("dwarfsctl.sample.v1")
+        || !partial.isBool() || bytes < 0 || bytes > 8 * 1024 * 1024 || files < 0 || files > 64
+        || fast < 0 || fast > bytes || balanced < 0 || balanced > bytes
+        || (bytes > 0 && (!files || !fast || !balanced))) {
+        return i18n("The compression test was unavailable. You can still create or measure the image.");
+    }
+    if (!bytes && partial.toBool())
+        return i18n("No readable sample was available. You can still measure the full image in More options.");
+    if (bytes < 65536)
+        return i18n("Too little data to test. Use More options to measure the full image.");
+    // Avoid rounding a small nonzero result to a claim of 100% savings.
+    const auto saved = qMin(99, qRound(100.0 * (bytes - balanced) / bytes));
+    QString result = saved < 1
+        ? i18n("The %1 sample barely compressed.", QLocale().formattedDataSize(bytes))
+        : i18n("The %1 sample compressed by %2%.", QLocale().formattedDataSize(bytes), saved);
+    if (partial.toBool())
+        return i18n("%1 Some items could not be sampled. Use More options to measure the full image.", result);
+    if (saved < 5)
+        return i18n("%1 Duplicate files may still save space.", result);
+    if (balanced - fast >= bytes / 50)
+        return i18n("%1 Fast compression saved even more space in this test.", result);
+    if (fast - balanced < bytes / 50)
+        return i18n("%1 Fast compression saved about as much space.", result);
+    return i18n("%1 Balanced compression saved more space than fast compression.", result);
 }
 
 } // namespace
@@ -273,7 +308,58 @@ BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir, 
     moreButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     moreButton->setArrowType(Qt::RightArrow);
     moreButton->setAutoRaise(true);
-    root->addWidget(moreButton, 0, Qt::AlignLeft);
+    auto *options = new QHBoxLayout;
+    options->addWidget(moreButton);
+    options->addStretch();
+    auto *sampleButton = new QToolButton(&dialog);
+    sampleButton->setObjectName(QStringLiteral("buildTestCompression"));
+    sampleButton->setText(i18n("Test compression"));
+    sampleButton->setToolTip(i18n("Read up to 8 MiB to compare two compression speeds. No image is created and your settings stay the same."));
+    sampleButton->setAutoRaise(true);
+    sampleButton->setEnabled(false);
+    options->addWidget(sampleButton);
+    root->addLayout(options);
+    auto *sampleResult = new QLabel(&dialog);
+    sampleResult->setObjectName(QStringLiteral("buildSampleResult"));
+    sampleResult->setWordWrap(true);
+    sampleResult->setTextFormat(Qt::PlainText);
+    sampleResult->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+    sampleResult->hide();
+    root->addWidget(sampleResult);
+    QPointer<DwarfsctlJob> sampling;
+    QObject::connect(sampleButton, &QToolButton::clicked, &dialog, [&] {
+        if (sampling) {
+            sampleButton->setEnabled(false);
+            sampleResult->setText(i18n("Stopping the compression test…"));
+            sampling->kill(KJob::EmitResult);
+            return;
+        }
+        sampleResult->setText(i18n("Testing a small sample of this folder…"));
+        sampleResult->show();
+        sampleButton->setText(i18n("Stop test"));
+        QTimer::singleShot(0, &dialog, [&dialog] { dialog.adjustSize(); });
+        DwarfsctlJob::Request request;
+        request.title = i18n("Test compression");
+        request.args = {QStringLiteral("mkdwarfs"), QStringLiteral("estimate"), sourceDir};
+        request.timeout_ms = 30000;
+        request.show_ui = false;
+        request.responseLimit = BackendQuery::ResponseLimit;
+        auto *job = new DwarfsctlJob(request, &dialog);
+        sampling = job;
+        QObject::connect(job, &KJob::result, &dialog, [&, job] {
+            sampling.clear();
+            sampleButton->setEnabled(true);
+            sampleButton->setText(i18n("Test again"));
+            if (job->error() == KJob::KilledJobError) {
+                sampleResult->hide();
+                sampleButton->setText(i18n("Test compression"));
+            } else {
+                sampleResult->setText(sampleDescription(job->error() ? QJsonObject{} : job->envelope().details));
+            }
+            QTimer::singleShot(0, &dialog, [&dialog] { dialog.adjustSize(); });
+        });
+        job->start();
+    });
     auto *advancedPanel = new QWidget(&dialog);
     advancedPanel->setObjectName(QStringLiteral("buildOptionsPanel"));
     auto *advancedLayout = new QVBoxLayout(advancedPanel);
@@ -352,6 +438,7 @@ BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir, 
     auto prepared = [&] {
         loading = false;
         ready = true;
+        sampleButton->setEnabled(true);
         updateCreate();
         retryButton->hide();
     };
@@ -438,7 +525,8 @@ BuildDialogResult promptBuildOptions(QWidget *parent, const QString &sourceDir, 
                         }
                         compressionName = QStringLiteral("recommended");
                         compressionArgs = recommendation.flags;
-                        compressionStatus->setText(i18n("Optimized for %1", goalLabel(defaults.goal)));
+                        compressionStatus->setText(defaults.goal == QLatin1String("balanced")
+                            ? i18n("Balanced compression") : i18n("Optimized for %1", goalLabel(defaults.goal)));
                         QStringList explanation = recommendation.reasons;
                         explanation.append(recommendation.notes);
                         if (mode == BuildDialogMode::Integrated)

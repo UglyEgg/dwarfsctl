@@ -483,7 +483,12 @@ J read_command(Input const &in, Config const &) {
     return {{"tool", r.payload}};
   }
   if (in.command == "find") {
-    auto result = engine("find", {image.string(), in.get("name")});
+    std::vector<std::string> args{image.string(), in.get("name")};
+    if (in.has("offset") || in.has("type")) {
+      args.push_back(in.get("offset", "0"));
+      args.push_back(in.get("type", "all"));
+    }
+    auto result = engine("find", args);
     require_success(result);
     auto matches = J::parse(result.out.toStdString());
     if (!matches.is_object() || !matches.contains("entries") || !matches["entries"].is_array() ||

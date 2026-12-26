@@ -1,4 +1,4 @@
-.TH DWARFSCTL 1 "2026-12-17" "dwarfsctl 1.2.0" "User Commands"
+.TH DWARFSCTL 1 "2026-12-23" "dwarfsctl 1.5.0" "User Commands"
 .SH NAME
 dwarfsctl \- JSON backend and KDE integration for DwarFS images
 .SH SYNOPSIS
@@ -118,13 +118,14 @@ Extract one file. Filename whitespace is significant. Quote paths in the shell.
 A complete output is staged beside DEST. Without --force, publication refuses
 existing destinations, including those created while extraction runs.
 .SS find
-.B find IMAGE --name=TEXT
+.B find IMAGE --name=TEXT [--type=all|file|folder] [--offset=N]
 .br
 Find files and folders by a literal, case-insensitive filename substring
 throughout IMAGE without mounting or reading file contents. The JSON details
 contain an entries array with the same entry fields as ls and a boolean truncated flag. A search returns
-up to 500 entries and limits their combined output size. Use a more specific
-name when results are truncated. Symbolic links are matched by their own names.
+up to 500 entries and limits their combined output size. Use --type to restrict matches to regular files or folders. The default includes
+symbolic links by name. When truncated, increase --offset by the number of
+entries returned to continue the same search on an unchanged image.
 .SS peek
 .B peek IMAGE
 .PP
@@ -229,6 +230,21 @@ dialog. Recommendations do not modify profiles or start a build.
 Cache on stores rule results under the user's cache directory. Every invocation
 revalidates source metadata; cache hits do not avoid the bounded walk.
 Cache off neither reads nor writes the recommendation cache.
+.SS mkdwarfs estimate
+.B mkdwarfs estimate DIR
+.PP
+Test a sample of regular file contents without creating an image. The scan
+uses the entry and depth limits of mkdwarfs recommend. Read at most 64
+non-overlapping windows of up to 128 KiB each (8 MiB total), distributed
+by file size. Skip symbolic links and special files. Samples stay in memory.
+.PP
+The dwarfsctl.sample.v1 details contain sampled_files, sampled_bytes,
+fast_bytes and balanced_bytes. The latter two are the sample sizes after
+independent Zstandard level 1 and level 6 trials, counting incompressible
+windows at their original size. The partial flag reports skipped entries,
+read failures or scan limits. Even a complete scan tests a sample only.
+The test does not apply a profile, estimate deduplication or predict image
+size. Use build with --preview to measure the actual image.
 .SS tools schema
 .B tools schema
 .PP

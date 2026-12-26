@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "imagebrowserwidget.h"
 #include "photopreview.h"
+#include "extractiondestination.h"
+#include <QComboBox>
+#include <QPlainTextEdit>
 #include <QDialog>
 #include <QMenu>
 #include <QPushButton>
@@ -52,17 +55,23 @@ if sys.argv[1]=='config':
     sys.exit()
 if sys.argv[1]=='cat':
     _,_,image,member,dest,limit,value=sys.argv
-    assert (limit,value)==('--max-bytes','33554432')
+    assert (limit,value)==('--max-bytes','262144' if member.endswith('.txt') else '33554432')
     shutil.copyfile(os.path.join(os.path.dirname(image),member.lstrip('/')),dest)
     print(json.dumps(dict(ok=True,command='cat',details={})))
     sys.exit()
 if sys.argv[1]=='find':
     query=sys.argv[2].removeprefix('--name=')
-    assert sys.argv[3]=='--'
+    assert sys.argv[-2]=='--'
+    options=sys.argv[3:-2]
     if query=='slow': time.sleep(0.4)
     hit=dict(name='report [*].txt',path='/folder/report [*].txt',mode=33188,size=32)
     result=[hit] if query in ('report','slow','broken') else []
     details=dict(entries=result,truncated=query=='report')
+    if query=='report' and options==['--offset=1']:
+        details=dict(entries=[dict(hit,name='next.txt',path='/next.txt')],truncated=False)
+    elif query=='report' and options==['--type=folder']:
+        details=dict(entries=[dict(name='reports',path='/reports',mode=16877,is_dir=True,size=None)],truncated=False)
+    else: assert not options
     if query=='broken': details['entries'].append(dict(hit,path='/../report [*].txt'))
     print(json.dumps(dict(ok=True,command='find',details=details)))
     sys.exit()
@@ -154,7 +163,7 @@ print(json.dumps(dict(ok=True,command='ls',details=dict(entries=entries))))
         QVERIFY(button(i18n("Extract Photo…")));
         QTRY_VERIFY_WITH_TIMEOUT(labelShown(i18n("%1 × %2 pixels", 31, 17)), 5000);
         button(i18n("Next"))->click();
-        QTRY_VERIFY_WITH_TIMEOUT(labelShown(i18n("This file is not a readable JPEG or PNG photo.")), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(labelShown(i18n("This file is not a supported image.")), 5000);
         button(i18n("Next"))->click();
         QTRY_VERIFY_WITH_TIMEOUT(labelShown(i18n("%1 × %2 pixels", 31, 17)), 5000);
         button(i18n("Extract Photo…"))->click();
@@ -205,6 +214,93 @@ print(json.dumps(dict(ok=True,command='ls',details=dict(entries=entries))))
         QTRY_VERIFY_WITH_TIMEOUT(browser.isReady(), 5000);
         QCOMPARE(browser.currentDirectory(), QStringLiteral("/"));
     }
+    void rememberedFolderResolution()
+    {
+        QString result;
+        auto resolve = [&](const QString &folder) {
+            result.clear();
+            dwarfsctl_kde::ExtractionDestination::resolve(this, folder, QStringLiteral("/fallback"),
+                [&](const QString &path) { result = path; });
+        };
+        resolve(m_directory.path());
+        QTRY_COMPARE(result, m_directory.path());
+        resolve(image(QStringLiteral("not-a-folder")));
+        QTRY_COMPARE(result, QStringLiteral("/fallback"));
+        resolve(QStringLiteral("relative"));
+        QCOMPARE(result, QStringLiteral("/fallback"));
+    }
+
+    void textPreview_data()
+    {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<QString>("message");
+        QTest::newRow("literal") << QByteArray("<b>literal</b> Ω") << QString();
+        QTest::newRow("limit") << QByteArray(262144, 'x') << QString();
+        QTest::newRow("empty") << QByteArray() << i18n("Empty file");
+        QTest::newRow("large") << QByteArray(262145, 'x') << i18n("Text preview supports files up to 256 KiB.");
+        QTest::newRow("nul") << QByteArray("a\0b", 3) << i18n("This file is not UTF-8 plain text.");
+        QTest::newRow("incomplete") << QByteArray::fromHex("61c3") << i18n("This file is not UTF-8 plain text.");
+    }
+
+    void textPreview()
+    {
+        QFETCH(QByteArray, bytes);
+        QFETCH(QString, message);
+        QWidget parent;
+        const auto archive = image(QStringLiteral("text-fixture"));
+        QFile file(m_directory.filePath(QStringLiteral("test.txt")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+        const auto path = QStringLiteral("/test.txt");
+        showPhotoPreview(&parent, archive, {path}, path, *dwarfsctl_kde::fileIdentity(archive), [](const QString &) {});
+        auto *dialog = parent.findChild<QDialog *>();
+        QVERIFY(dialog);
+        auto *text = dialog->findChild<QPlainTextEdit *>();
+        QVERIFY(text && text->isReadOnly());
+        if (!message.isEmpty()) {
+            auto shown = [&] {
+                for (auto *label : dialog->findChildren<QLabel *>())
+                    if (label->isVisible() && label->text() == message) return true;
+                return false;
+            };
+            QTRY_VERIFY(shown());
+            QVERIFY(text->toPlainText().isEmpty());
+        } else {
+            QTRY_VERIFY(text->isVisible());
+            QCOMPARE(text->toPlainText(), QString::fromUtf8(bytes));
+        }
+        dialog->reject();
+    }
+
+    void searchPagingAndFilterReset()
+    {
+        ImageBrowserWidget browser;
+        browser.setImage(image(QStringLiteral("searchable")));
+        QTRY_VERIFY(browser.isReady());
+        browser.showFind();
+        auto *input = browser.findChild<QLineEdit *>(QStringLiteral("imageFindText"));
+        auto *type = browser.findChild<QComboBox *>();
+        auto *next = browser.findChild<QToolButton *>(QStringLiteral("imageFindNext"));
+        auto *previous = browser.findChild<QToolButton *>(QStringLiteral("imageFindPrevious"));
+        QVERIFY(input && type && next && previous);
+        input->setText(QStringLiteral("report"));
+        QTest::keyClick(input, Qt::Key_Return);
+        auto first = [&] { return view(browser)->model()->index(0, 0).data().toString(); };
+        QTRY_VERIFY(browser.isReady() && !next->isHidden());
+        next->click();
+        QTRY_COMPARE(first(), QStringLiteral("next.txt"));
+        QVERIFY(next->isHidden() && !previous->isHidden());
+        previous->click();
+        QTRY_COMPARE(first(), QStringLiteral("report [*].txt"));
+        next->click();
+        QTRY_COMPARE(first(), QStringLiteral("next.txt"));
+        type->setCurrentIndex(2);
+        type->activated(2);
+        QTRY_COMPARE(first(), QStringLiteral("reports"));
+        QVERIFY(previous->isHidden() && next->isHidden());
+    }
+
     void searchRevealsAndSelectsExactPath()
     {
         ImageBrowserWidget browser;
@@ -220,7 +316,7 @@ print(json.dumps(dict(ok=True,command='ls',details=dict(entries=entries))))
         QVERIFY(!tree->isColumnHidden(3));
         QCOMPARE(tree->model()->index(0, 3).data().toString(), QStringLiteral("/folder"));
         auto *state = browser.findChild<QLabel *>(QStringLiteral("imageBrowserState"));
-        QVERIFY(state->text().contains(QStringLiteral("more specific")));
+        QCOMPARE(state->text(), i18n("Matches %1–%2", 1, 1));
         tree->selectionModel()->select(tree->model()->index(0, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
         QCOMPARE(browser.selectedPaths(), QStringList{QStringLiteral("/folder/report [*].txt")});
         auto *reveal = browser.findChild<QToolButton *>(QStringLiteral("imageFindReveal"));

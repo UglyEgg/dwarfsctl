@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "integritycheckdialog.h"
 #include "bannerwidget.h"
+#include "integrityhistory.h"
 #include "detailsdialog.h"
 #include "dwarfsctljob.h"
 #include "operationstatus.h"
@@ -137,7 +138,7 @@ IntegrityCheckDialog::IntegrityCheckDialog(const QString &imagePath, QWidget *pa
 }
 void IntegrityCheckDialog::start()
 {
-    if (m_job) return;
+    if (!m_runBtn->isEnabled()) return;
     m_cancelling = false;
     m_closeWhenStopped = false;
     m_hasEnv = false;
@@ -150,52 +151,88 @@ void IntegrityCheckDialog::start()
     m_warnings->hide();
     m_status->show();
     m_status->begin(i18n("Checking image integrity…"));
+    m_preparing = true;
+    dwarfsctl_kde::historyTask(this, [path = m_imagePath] { return dwarfsctl_kde::beginIntegrityCheck(path); },
+        [this, id = ++m_request](const auto &history) {
+            if (id != m_request) return;
+            m_preparing = false;
+            launch(history);
+        });
+}
+
+void IntegrityCheckDialog::launch(const dwarfsctl_kde::IntegrityHistory &history)
+{
     auto *job = new DwarfsctlJob({i18n("Integrity Check"),
         {QStringLiteral("fsck"), m_imagePath, QStringLiteral("--arg"), QStringLiteral("--check-integrity")}, 0, false}, this);
     m_job = job;
-    connect(job, &KJob::result, this, [this, job] {
+    connect(job, &KJob::result, this, [this, job, history] {
         if (m_job != job) return;
         m_job = nullptr;
         m_lastEnv = job->envelope();
         m_hasEnv = true;
-        m_runBtn->setEnabled(true);
-        m_runBtn->setText(i18n("Check Again"));
+        const bool cancelled = job->error() == KJob::KilledJobError || m_lastEnv.details.value(QStringLiteral("cancelled")).toBool();
+        const bool failed = job->error() || !m_lastEnv.ok;
+        const bool checkerRan = m_lastEnv.details.value(QStringLiteral("tool")).toObject()
+                                    .value(QStringLiteral("exit_code")).toInt(-1) >= 0;
         m_cancelBtn->hide();
-        if (job->error() == KJob::KilledJobError || m_lastEnv.details.value(QStringLiteral("cancelled")).toBool()) {
-            m_status->cancelled();
-        } else if (job->error() || !m_lastEnv.ok) {
-            QString message = m_lastEnv.error.message;
-            if (message.isEmpty()) message = job->errorString();
-            if (!message.isEmpty() && m_lastEnv.error.message.isEmpty()) {
-                m_lastEnv.error.message = message;
-                m_lastEnv.has_error = true;
+        dwarfsctl_kde::historyTask(this, [history, path = m_imagePath, cancelled, failed, checkerRan, time = QDateTime::currentDateTimeUtc()] {
+            const bool changed = !history.identity.isEmpty() && dwarfsctl_kde::integrityIdentity(path) != history.identity;
+            const auto outcome = cancelled ? QStringLiteral("cancelled") : (changed || (failed && !checkerRan)) ? QStringLiteral("incomplete")
+                : failed ? QStringLiteral("failed") : QStringLiteral("passed");
+            dwarfsctl_kde::recordIntegrityCheck(history, outcome, time);
+            return changed;
+        }, [this, cancelled, failed, errorText = job->errorString()](bool changed) {
+            m_runBtn->setEnabled(true);
+            m_runBtn->setText(i18n("Check Again"));
+            m_cancelBtn->hide();
+            if (cancelled) {
+                m_status->cancelled();
+            } else if (changed) {
+                m_status->fail(i18n("The image changed during the check. Check it again."));
+            } else if (failed) {
+                QString message = m_lastEnv.error.message;
+                if (message.isEmpty()) message = errorText;
+                if (!message.isEmpty() && m_lastEnv.error.message.isEmpty()) {
+                    m_lastEnv.error.message = message;
+                    m_lastEnv.has_error = true;
+                }
+                m_status->fail(i18n("Integrity check failed."));
+                if (!message.isEmpty()) {
+                    m_resultDetail->setText(message);
+                    m_resultDetail->show();
+                }
+            } else {
+                m_status->succeed(i18n("Integrity check passed."));
             }
-            m_status->fail(i18n("Integrity check failed."));
-            if (!message.isEmpty()) {
-                m_resultDetail->setText(message);
-                m_resultDetail->show();
+            const auto warnings = warningMessages(m_lastEnv);
+            if (!warnings.isEmpty()) {
+                m_warnings->setTitleAndBody(i18np("1 warning", "%1 warnings", warnings.size()),
+                    warnings.mid(0, 3).join(QStringLiteral(" · ")));
+                if (warnings.size() > 3) m_warnings->setDetails(i18n("More in Technical Details"));
+                else m_warnings->setDetails({});
+                m_warnings->show();
             }
-        } else {
-            m_status->succeed(i18n("Integrity check passed."));
-        }
-        const auto warnings = warningMessages(m_lastEnv);
-        if (!warnings.isEmpty()) {
-            m_warnings->setTitleAndBody(i18np("1 warning", "%1 warnings", warnings.size()),
-                warnings.mid(0, 3).join(QStringLiteral(" · ")));
-            if (warnings.size() > 3) m_warnings->setDetails(i18n("More in Technical Details"));
-            else m_warnings->setDetails({});
-            m_warnings->show();
-        }
-        const bool detailsAvailable = hasDetails(m_lastEnv)
-            && m_status->state() != dwarfsctl_kde::OperationStatus::State::Cancelled;
-        m_detailsBtn->setVisible(detailsAvailable);
-        m_detailsBtn->setEnabled(detailsAvailable);
-        if (m_closeWhenStopped) QDialog::reject();
+            const bool detailsAvailable = hasDetails(m_lastEnv)
+                && m_status->state() != dwarfsctl_kde::OperationStatus::State::Cancelled;
+            m_detailsBtn->setVisible(detailsAvailable);
+            m_detailsBtn->setEnabled(detailsAvailable);
+            if (m_closeWhenStopped) QDialog::reject();
+        }, true);
     });
     job->start();
 }
 void IntegrityCheckDialog::requestCancel()
 {
+    if (m_preparing) {
+        ++m_request;
+        m_preparing = false;
+        m_cancelBtn->hide();
+        m_runBtn->setEnabled(true);
+        m_status->cancelled();
+        Q_EMIT operationCancelRequested();
+        if (m_closeWhenStopped) QDialog::reject();
+        return;
+    }
     if (!m_job || m_cancelling) return;
     m_cancelling = true;
     m_cancelBtn->setEnabled(false);
@@ -208,12 +245,12 @@ void IntegrityCheckDialog::requestCancel()
 }
 void IntegrityCheckDialog::reject()
 {
-    if (m_job) { m_closeWhenStopped = true; requestCancel(); }
+    if (m_job || m_preparing) { m_closeWhenStopped = true; requestCancel(); }
     else QDialog::reject();
 }
 void IntegrityCheckDialog::closeEvent(QCloseEvent *event)
 {
-    if (m_job) { event->ignore(); m_closeWhenStopped = true; requestCancel(); }
+    if (m_job || m_preparing) { event->ignore(); m_closeWhenStopped = true; requestCancel(); }
     else QDialog::closeEvent(event);
 }
 }

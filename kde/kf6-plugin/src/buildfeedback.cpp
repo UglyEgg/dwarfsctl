@@ -380,10 +380,16 @@ void BuildFeedback::requestCancel(bool closeWhenStopped)
     if (!m_status->isActive()) return;
     m_closeWhenStopped |= closeWhenStopped;
     if (m_cancelling) return;
+    cancelling();
+    Q_EMIT cancelRequested();
+}
+
+void BuildFeedback::cancelling()
+{
+    if (m_cancelling || !m_status->isActive()) return;
     m_cancelling = true;
     m_cancel->setEnabled(false);
     m_status->cancelling();
-    Q_EMIT cancelRequested();
 }
 void BuildFeedback::reject()
 {

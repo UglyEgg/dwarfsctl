@@ -29,6 +29,8 @@
 #include "builddialog.h"
 #include "buildfeedback.h"
 #include "extractionfeedback.h"
+#include "extractiondestination.h"
+#include <QProcess>
 #include <QPointer>
 #include <QProgressDialog>
 #include "traydbus.h"
@@ -109,10 +111,8 @@ static void showErrorDialogWithDetails(QWidget *parent, const QString &title, co
 
 static QString localPathFromSingleUrl(const KFileItemListProperties &props)
 {
-    // Dolphin can pass multiple selected items. For actions that only support a
-    // single target, callers still use the first selected URL.
     const auto urls = props.urlList();
-    if (urls.isEmpty()) {
+    if (urls.size() != 1) {
         return {};
     }
     const QUrl url = urls.first();
@@ -157,6 +157,14 @@ static void runResolvedDwarfsctlJob(QWidget *parentWidget,
     using dwarfsplugin::DwarfsctlJob;
 
     qCInfo(DWARFS_DOLPHIN_LOG) << "Starting dwarfsctl" << title << "args=" << args;
+
+    // Start independently before any I/O. There is no mid-write handoff
+    // and closing the Dolphin window cannot tear down the operation.
+    if (args.first() == QLatin1String("extract") || !args.contains(QStringLiteral("--preview"))) {
+        const QStringList launch{QStringLiteral("--image-operation=") + QString::number(timeoutMs), QStringLiteral("--")};
+        if (QProcess::startDetached(QStringLiteral("dwarfsctl-manager"), launch + args)) return;
+        // Plugin-only installations retain the existing foreground path.
+    }
 
     QStringList jobArgs = args;
     QPointer<dwarfsplugin::BuildFeedback> feedback;
@@ -358,6 +366,20 @@ static void runTrayAgentJob(QWidget *parentWidget,
 
 QList<QAction *> DwarfsFileItemActionPlugin::actions(const KFileItemListProperties &fileItemInfos, QWidget *parentWidget)
 {
+    const auto urls = fileItemInfos.urlList();
+    if (urls.size() == 2 && urls.first() != urls.last() && fileItemInfos.isFile()
+        && allSelectedAreLocalAndHaveSuffix(fileItemInfos, QStringLiteral(".dwarfs"))) {
+        auto *compare = new QAction(QIcon::fromTheme(QStringLiteral("edit-select-invert")),
+                                    i18n("Compare DwarFS Images…"), parentWidget);
+        connect(compare, &QAction::triggered, compare, [urls, parent = QPointer<QWidget>(parentWidget)] {
+            if (!QProcess::startDetached(QStringLiteral("dwarfsctl-manager"),
+                                         {QStringLiteral("--compare"), QStringLiteral("--"),
+                                          urls.first().toLocalFile(), urls.last().toLocalFile()}))
+                QMessageBox::critical(parent, i18n("Compare DwarFS Images"), i18n("Could not start DwarFS Utility."));
+        });
+        return {compare};
+    }
+
     const QString path = localPathFromSingleUrl(fileItemInfos);
     if (path.isEmpty()) {
         return {};
@@ -495,12 +517,14 @@ QList<QAction *> DwarfsFileItemActionPlugin::actions(const KFileItemListProperti
     // Extract
     QAction *extractAction = new QAction(QIcon::fromTheme(QStringLiteral("archive-extract")), i18n("Extract…"), menu);
     extractAction->setIconVisibleInMenu(true);
-    QObject::connect(extractAction, &QAction::triggered, parentWidget, [parentWidget, imagePath, imageName]() {
+    auto chooseFolder = [parentWidget, imagePath, imageName](const QString &initial) {
         const QString parentDir = QFileDialog::getExistingDirectory(
-            parentWidget, i18n("Choose a Folder for the Extracted Image"), QFileInfo(imagePath).absolutePath());
+            parentWidget, i18n("Choose a Folder for the Extracted Image"),
+            initial);
         if (parentDir.isEmpty()) {
             return;
         }
+        dwarfsctl_kde::ExtractionDestination().remember(parentDir);
         QString folderName = QFileInfo(imageName).completeBaseName();
         if (folderName.isEmpty()) {
             folderName = i18n("Extracted DwarFS Image");
@@ -521,6 +545,10 @@ QList<QAction *> DwarfsFileItemActionPlugin::actions(const KFileItemListProperti
                         args,
                         true,
                         [](const dwarfsplugin::Envelope &) {});
+    };
+    QObject::connect(extractAction, &QAction::triggered, parentWidget, [parentWidget, imagePath, chooseFolder]() {
+        dwarfsctl_kde::ExtractionDestination::resolve(parentWidget, dwarfsctl_kde::ExtractionDestination().remembered(),
+                                                     QFileInfo(imagePath).absolutePath(), chooseFolder);
     });
 
     QAction *checkAction = new QAction(QIcon::fromTheme(QStringLiteral("tools-check-spelling")), i18n("Check Integrity…"), menu);

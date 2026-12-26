@@ -140,6 +140,27 @@ private Q_SLOTS:
         QCOMPARE(result.value("error").toObject().value("kind").toString(), QStringLiteral("Cli"));
     }
 
+    void immediateUnmountAfterMutation()
+    {
+        // Use the raw bus so the test helper cannot hide Busy with a retry.
+        // The empty registry makes these real mutations safe without FUSE.
+        QDBusInterface proxy(service, path, interface, QDBusConnection::sessionBus());
+        for (int cycle = 0; cycle < 4; ++cycle) {
+            const QDBusReply<QString> all = proxy.call(QStringLiteral("UnmountAll"));
+            QVERIFY(all.isValid());
+            envelope(QJsonDocument::fromJson(all.value().toUtf8()).object(), QStringLiteral("unmount_all"), true);
+            const QDBusReply<QString> image = proxy.call(QStringLiteral("UnmountByImage"),
+                home.filePath(QStringLiteral("absent.dwarfs")));
+            QVERIFY(image.isValid());
+            const auto result = QJsonDocument::fromJson(image.value().toUtf8()).object();
+            envelope(result, QStringLiteral("unmount"), false);
+            QCOMPARE(result.value("error").toObject().value("kind").toString(), QStringLiteral("MountState"));
+            const QDBusReply<QString> last = proxy.call(QStringLiteral("UnmountLast"));
+            QVERIFY(last.isValid());
+            envelope(QJsonDocument::fromJson(last.value().toUtf8()).object(), QStringLiteral("unmount_last"), true);
+        }
+    }
+
     void cliForwarding() {
         const QString cli = qEnvironmentVariable("DWARFSCTL_BIN");
         if (cli.isEmpty()) QSKIP("Set DWARFSCTL_BIN to test the public CLI client");
