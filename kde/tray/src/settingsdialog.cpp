@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "settingsdialog.h"
+#include "extractiondestination.h"
 
 #include "backendquery.h"
 #include "profileeditordialog.h"
@@ -101,12 +102,17 @@ SettingsDialog::SettingsDialog(QWidget* parent)
 
     QFormLayout* generalForm = nullptr;
     auto* general = pageWithForm(
-        i18n("Choose how mounted images behave and how much history the tray keeps."),
+        i18n("Choose how images open and which folders and images to remember."),
         &generalForm,
         this);
     m_openAfterMount = new QCheckBox(i18n("Open the volume in Dolphin after mounting"), general);
     generalForm->addRow(QString(), m_openAfterMount);
+    m_rememberDestination = new QCheckBox(i18n("Remember the last extraction folder"), general);
+    m_rememberDestination->setObjectName(QStringLiteral("rememberExtractionFolder"));
+    m_rememberDestination->setToolTip(i18n("Use the last folder chosen in Dolphin or DwarFS Utility. Turn off to forget it."));
+    generalForm->addRow(QString(), m_rememberDestination);
     m_recentLimit = new QSpinBox(general);
+    m_recentLimit->setToolTip(i18n("Turning this off also clears integrity check history."));
     m_recentLimit->setRange(0, 9);
     m_recentLimit->setSpecialValueText(i18n("Off"));
     m_recentLimit->setSuffix(i18n(" images"));
@@ -261,6 +267,7 @@ void SettingsDialog::loadSettings(bool preserveEdits)
             }
             if (!preserveEdits) {
                 m_openAfterMount->setChecked(ui.value(QStringLiteral("open_after_mount")).toBool());
+                m_rememberDestination->setChecked(dwarfsctl_kde::ExtractionDestination().enabled());
                 m_recentLimit->setValue(dwarfsctl_tray::recentlyMountedLimit());
                 m_commandTimeout->setValue(ui.value(QStringLiteral("command_timeout_ms")).toDouble() / 1000.0);
                 m_buildTimeout->setValue(ui.value(QStringLiteral("build_timeout_ms")).toDouble() / 1000.0);
@@ -375,13 +382,14 @@ void SettingsDialog::saveSettings()
         else if (key.endsWith(QLatin1String("_ms"))) expected.insert(key, arguments[i + 1].toLongLong());
         else expected.insert(key, arguments[i + 1]);
     }
+    const bool remember = m_rememberDestination->isChecked();
     const int recent = m_recentLimit->value();
     const bool advanced = m_advancedUser->isChecked();
     delete m_queryContext;
     m_queryContext = new QObject(this);
     setBusy(true, i18n("Saving settings…"));
     dwarfsplugin::BackendQuery::json(m_queryContext, arguments,
-        [this, expected, recent, advanced](const dwarfsplugin::BackendReply &reply) {
+        [this, expected, recent, advanced, remember](const dwarfsplugin::BackendReply &reply) {
         if (!reply.ok || reply.envelope.details.value(QStringLiteral("preferences")) != QJsonValue(expected)) {
             const auto kind = reply.envelope.error.kind;
             m_needsReload = reply.ok || (kind != QLatin1String("busy") && kind != QLatin1String("spawn")
@@ -399,6 +407,10 @@ void SettingsDialog::saveSettings()
         }
         if (!dwarfsctl_tray::setAdvancedUserEnabled(advanced)) {
             showError(i18n("Image behavior and history settings were saved, but the Advanced User preference could not be saved. Your changes are still shown."));
+            return;
+        }
+        if (!dwarfsctl_kde::ExtractionDestination().setEnabled(remember)) {
+            showError(i18n("Other settings were saved, but the extraction folder preference could not be saved."));
             return;
         }
         KPageDialog::accept();

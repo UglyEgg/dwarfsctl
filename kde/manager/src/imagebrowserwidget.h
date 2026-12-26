@@ -3,12 +3,16 @@
 #pragma once
 
 #include "fileidentity.h"
+#include "readersession.h"
 #include <QPointer>
+#include <QDeadlineTimer>
+#include <memory>
 #include <QStringList>
 #include <QWidget>
 
 class QAction;
 class QLabel;
+class QComboBox;
 class QLineEdit;
 class ImageEntryModel;
 class QSortFilterProxyModel;
@@ -29,29 +33,43 @@ public:
     bool isReady() const;
     void setExtractAction(QAction *action);
     void showFind();
-    QStringList previewPhotos() const;
+    QStringList previewPhotos() const { return previewFiles(false); }
+    QStringList previewTexts() const { return previewFiles(true); }
     auto listedImageIdentity() const { return m_identity; }
-    void setDefaultOpenAvailable(bool available) { m_defaultOpenAvailable = available; }
+    void setDefaultOpenAvailable(bool available);
 Q_SIGNALS:
     void selectionChanged();
     void fileActivated(const QString &innerPath);
     void defaultOpenRequested(const QString &innerPath);
 private:
     void navigate(const QString &path, bool remember = true, const QString &reveal = {});
+    QStringList previewFiles(bool text) const;
     void startSearch();
     void closeFind();
     void revealSelection();
     void load();
     void request();
+    void readEntries();
+    void acceptEntries(const QJsonObject &details, bool searching);
     void cancel();
+    ReaderSession m_reader;
+    bool m_direct = false;
     void fail(const QString &message);
     void updateNavigation();
-    std::optional<dwarfsctl_kde::FileIdentity> identity() const;
+    struct ChangeWatch;
+    std::shared_ptr<ChangeWatch> m_watch;
+    QDeadlineTimer m_deadline{QDeadlineTimer::Forever};
+    void checkImage(std::function<void()> next);
     QString m_image;
     std::optional<dwarfsctl_kde::FileIdentity> m_identity;
     QString m_directory = QStringLiteral("/");
     QStringList m_history;
     QString m_query;
+    QString m_filter;
+    QList<qint64> m_offsets;
+    QComboBox *m_type;
+    QToolButton *m_previousPage;
+    QToolButton *m_nextPage;
     QString m_revealPath;
     dwarfsplugin::BackendReadRetry *m_readRetry = nullptr;
     quint64 m_generation = 0;

@@ -12,6 +12,7 @@ public:
     void complete(const dwarfsplugin::Envelope &env = {});
     void failed(const QString &message, const dwarfsplugin::Envelope &env = {});
     void cancelled();
+    void cancelling();
 Q_SIGNALS:
     void cancelRequested();
 protected:

@@ -9,16 +9,16 @@
   <project_license>GPL-3.0-or-later</project_license>
   <developer id="quest.entropy"><name>Richard Majewski</name></developer>
   <description>
-    <p>Open a compressed DwarFS filesystem image, browse or search its contents,
-       check its integrity and extract individual files or the entire image.
-       Build new images from folders.</p>
-    <p>The standalone edition operates on images directly. The native DwarFSctl
-       package provides mounting, Dolphin plugins and Plasma tray controls.</p>
+    <p>Browse a DwarFS image without mounting it. Search for a file, preview photos and text, or extract a selection with its original folder structure.</p>
+    <p>Compare two images to see which files were added, removed or changed. Verify file contents when sizes and dates alone are inconclusive.</p>
+    <p>Before creating an image, test compression on a sample or measure the entire image. Review past integrity checks in the image overview.</p>
+    <p>This standalone edition works directly with image files. Install the native package for Dolphin integration, mounting and Plasma tray controls.</p>
   </description>
   <launchable type="desktop-id">org.quest.entropy.dwarfsctl.Utility.desktop</launchable>
   <url type="homepage">https://dwfs.entropy.quest/</url>
   <url type="bugtracker">https://github.com/UglyEgg/dwarfsctl/issues</url>
   <releases>
+    <release version="1.5.0" type="stable" date="2026-12-24"/>
     <release version="1.2.0" date="2026-12-17"/>
     <release version="1.1.1" date="2026-12-10"/>
     <release version="1.1.0" date="2026-12-05"/>

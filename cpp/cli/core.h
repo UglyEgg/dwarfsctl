@@ -66,6 +66,7 @@ J listing(J const &tree);
 J read_command(Input const &, Config const &);
 J build_command(Input const &, Config const &);
 J checksum_command(Input const &, Config const &);
+J estimate(Input const &);
 J recommend(Input const &);
 J diagnostics(Input const &, Config const &);
 J mount_command(Input const &);

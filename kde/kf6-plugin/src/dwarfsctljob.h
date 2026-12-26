@@ -37,6 +37,7 @@ public:
     ~DwarfsctlJob() override;
 
     void start() override;
+    void trackOperation();
     bool doKill() override;
     QString errorString() const override;
 
@@ -44,6 +45,7 @@ public:
     QString textOutput() const;
 
 Q_SIGNALS:
+    void cancellationPending();
     void buildPhase(const QString &phase);
     void buildMetrics(const QJsonObject &sample);
 

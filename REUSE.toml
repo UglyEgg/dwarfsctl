@@ -38,6 +38,7 @@ path = [
     "cpp/reader/project-hook.cmake",
     "docs/DBUS_API.md",
     "docs/badges/opendesktop.svg",
+    "docs/screenshots/utility-compare.png",
     "docs/screenshots/utility-contents.png",
     "docs/screenshots/utility-files.png",
     "docs/screenshots/utility-overview.png",

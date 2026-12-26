@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "fileidentity.h"
 #include "dwarfsctljson.h"
 #include "dwarfsctlmodel.h"
 
@@ -13,6 +14,7 @@
 #include <functional>
 
 
+namespace dwarfsctl_kde { class IntegritySummary; }
 class QAction;
 class CompressionOverviewWidget;
 class ContentRingsWidget;
@@ -38,6 +40,7 @@ class DwarfsManagerWindow final : public QMainWindow {
 public:
     enum class Mode { Integrated, Standalone };
     explicit DwarfsManagerWindow(QWidget *parent = nullptr, Mode mode = Mode::Integrated);
+    void compareImages(const QString &left, const QString &right);
     void openImages(const QStringList &paths);
 
 private Q_SLOTS:
@@ -62,7 +65,17 @@ private Q_SLOTS:
 
 private:
     QString currentImage() const;
-    void startExtraction(const QStringList &paths);
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
+    void createFromFolder(const QString &source);
+    bool m_checkingDrop = false;
+    QString m_sessionDestination;
+    void prepareExtraction(const QString &image, const std::optional<dwarfsctl_kde::FileIdentity> &identity,
+                           const QStringList &paths, const QString &parent, bool comparison);
+    void chooseExtractionFolder(const QString &image, const std::optional<dwarfsctl_kde::FileIdentity> &identity,
+                                const QStringList &paths, const QString &initial, bool comparison);
+    void startExtraction(const QStringList &paths, const QString &comparisonSource = {},
+                         const std::optional<dwarfsctl_kde::FileIdentity> &expected = {});
     void loadFileBrowser();
     void addImage(const QString &path, bool select = true);
     void addImages(const QStringList &paths, bool select);
@@ -112,6 +125,8 @@ private:
     QAction *m_extractAction = nullptr;
     QAction *m_findAction = nullptr;
     QAction *m_extractSelectedAction = nullptr;
+    QAction *m_compareAction = nullptr;
+    dwarfsctl_kde::IntegritySummary *m_integrity = nullptr;
     QAction *m_verifyAction = nullptr;
     QAction *m_checksumAction = nullptr;
     QAction *m_forgetAction = nullptr;
@@ -145,6 +160,7 @@ private:
     QString m_usagePath;
     QString m_loadedUsageIdentity;
     bool m_busy = false;
+    bool m_resolvingDestination = false;
     bool m_operationBusy = false;
     QString m_operationMessage;
 };

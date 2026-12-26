@@ -11,8 +11,10 @@
     <name>Richard Majewski</name>
   </developer>
   <description>
-    <p>DwarFS Utility manages compressed DwarFS filesystem images on KDE Plasma. Inspect an image, compare its original and compressed sizes, and explore which folders take up the most space.</p>
-    <p>Browse an image and extract selected files without mounting it. Mount the image read-only to open it as a volume in Dolphin. The same installation also provides image actions in Dolphin and volume controls in the system tray.</p>
+    <p>Browse a DwarFS image without mounting it. Search for a file, preview photos and text, or extract a selection with its original folder structure.</p>
+    <p>Compare two images to see which files were added, removed or changed. Verify file contents when sizes and dates alone are inconclusive.</p>
+    <p>Before creating an image, test compression on a sample or measure the entire image. Review past integrity checks in the image overview.</p>
+    <p>The native package adds read-only mounts in Dolphin Places, file actions, a Properties page and Plasma tray controls for background jobs.</p>
   </description>
   <launchable type="desktop-id">org.quest.entropy.dwarfsctl.Manager.desktop</launchable>
   <provides>
@@ -37,6 +39,7 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.5.0" type="stable" date="2026-12-24"/>
     <release version="1.2.0" date="2026-12-17"/>
     <release version="1.1.1" date="2026-12-10"/>
     <release version="1.1.0" date="2026-12-05"/>

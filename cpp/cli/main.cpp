@@ -62,6 +62,8 @@ int main(int argc, char **argv) {
       result = config_set_command(in);
     } else if (in.command.starts_with("config mkdwarfs-profiles"))
       result = profile_command(in, config);
+    else if (in.command == "mkdwarfs estimate")
+      result = estimate(in);
     else if (in.command == "mkdwarfs recommend")
       result = recommend(in);
     else if (in.command == "mkdwarfs schema") {

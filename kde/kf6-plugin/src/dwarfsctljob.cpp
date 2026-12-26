@@ -640,7 +640,7 @@ void DwarfsctlJob::start()
         if (!guard) return;
     }
 
-    Q_EMIT infoMessage(this, i18n("Starting…"));
+    Q_EMIT infoMessage(this, m_req.args.value(0) == QLatin1String("extract") ? i18n("Extracting…") : i18n("Starting…"));
     if (!guard) return;
 
     const QString program = DwarfsctlRunner::dwarfsctlProgram();
@@ -664,6 +664,7 @@ bool DwarfsctlJob::doKill()
     if (m_resultEmitted || m_terminalPending || m_cancelRequested) return false;
     qCInfo(DWARFS_DOLPHIN_LOG) << "cancelling dwarfsctl" << m_req.args;
     m_cancelRequested = true;
+    Q_EMIT cancellationPending();
     m_stopping = true;
     m_timeout.stop();
     if (!m_owned) {
@@ -697,6 +698,25 @@ QString DwarfsctlJob::textOutput() const
 Envelope DwarfsctlJob::envelope() const
 {
     return m_envelope;
+}
+
+void DwarfsctlJob::trackOperation()
+{
+    Q_EMIT description(this, m_req.title);
+    connect(this, &DwarfsctlJob::buildPhase, this, [this](const QString &phase) {
+        if (phase == QLatin1String("scanning")) Q_EMIT infoMessage(this, i18n("Scanning files…"));
+        else if (phase == QLatin1String("compressing")) Q_EMIT infoMessage(this, i18n("Compressing files…"));
+        else if (phase == QLatin1String("metadata")) Q_EMIT infoMessage(this, i18n("Writing image metadata…"));
+        else if (phase == QLatin1String("verifying")) Q_EMIT infoMessage(this, i18n("Checking the completed image…"));
+    });
+    connect(this, &DwarfsctlJob::buildMetrics, this, [this](const QJsonObject &sample) {
+        const auto total = sample.value(QStringLiteral("input_bytes")).toInteger(-1);
+        const auto read = sample.value(QStringLiteral("bytes_read")).toInteger(-1);
+        if (total > 0 && read >= 0 && read <= total) {
+            setTotalAmount(KJob::Bytes, total);
+            setProcessedAmount(KJob::Bytes, read);
+        }
+    });
 }
 
 } // namespace dwarfsplugin

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Richard Majewski <uglyegg@entropy.quest>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "integritysummary.h"
 #include "dwarfspropertiesplugin.h"
 
 #include "dwarfsctljob.h"
@@ -292,6 +293,9 @@ DwarfsPropertiesPlugin::DwarfsPropertiesPlugin(QObject *parent, const QVariantLi
     form->addRow(i18n("Image created:"), v->created);
     form->addRow(i18n("Created by:"), v->createdBy);
     form->addRow(i18n("Format:"), v->formatVersion);
+    auto *integrity = new dwarfsctl_kde::IntegritySummary(page);
+    form->addRow(i18n("Integrity:"), integrity);
+    integrity->setImage(imagePath);
     layout->addWidget(detailsBox);
 
     auto *mountBox = new QGroupBox(i18n("Mounted volume"), page);

@@ -2,6 +2,24 @@
 
 This file records release changes.
 
+## 1.5.0
+
+- Compare two images in Utility or select two images in Dolphin. Filter added,
+  removed and changed files, verify contents and extract from either image.
+  Paging and filtering reuse completed results while the comparison stays open.
+- Utility reuses the open image when browsing, searching and moving between
+  previews. Preview UTF-8 text files up to 256 KiB alongside photos.
+- Filter search results by file or folder and page through large result sets.
+- Test compression on a small sample before choosing a profile. Use Preview
+  to measure the whole image.
+- Check the last integrity result in Utility and Dolphin Properties. Manage
+  previous results in Utility’s recent-image settings.
+- Follow or cancel native creation and extraction jobs from Plasma and the tray.
+- Drag selected files from Utility to Dolphin. Drop a folder onto Utility to
+  create an image, or drop an image to open it. See the selection count and size.
+- Remember the last extraction folder in Dolphin and native Utility if you
+  choose. When it is slow or unavailable, the picker opens beside the image.
+
 ## 1.2.0
 
 - Show file counts, input reads, image writes and a provisional compression

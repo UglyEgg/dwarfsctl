@@ -12,7 +12,7 @@ add_executable(dwarfsctl
 target_include_directories(dwarfsctl PRIVATE "${CTL_SOURCE}")
 target_compile_features(dwarfsctl PRIVATE cxx_std_23)
 target_compile_options(dwarfsctl PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(dwarfsctl PRIVATE Qt6::Core Qt6::DBus tomlplusplus::tomlplusplus)
+target_link_libraries(dwarfsctl PRIVATE Qt6::Core Qt6::DBus tomlplusplus::tomlplusplus PkgConfig::ZSTD)
 install(TARGETS dwarfsctl RUNTIME DESTINATION bin COMPONENT dwarfsctl-reader)
 
 file(STRINGS "${CTL_SOURCE}/../../VERSION" CTL_VERSION LIMIT_COUNT 1)
