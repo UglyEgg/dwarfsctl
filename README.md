@@ -2,7 +2,13 @@
   <img src="kde/tray/resources/dwarfsctl-app.svg" width="128" alt="DwarFSctl application icon">
 </p>
 
-<h1 align="center">DwarFSctl</h1>
+<h1 align="center">DwarFSctl (legacy)</h1>
+
+> **DwarFSctl 1.5.0 is the final release.** Development continues in [Kairna](https://github.com/UglyEgg/kairna), which supports DwarFS, SquashFS and self-contained EROFS. Existing DwarFS images need no conversion.
+>
+> [Download Kairna](https://kairna.entropy.quest/download/) · [Migration guide](https://kairna.entropy.quest/guide/#migrate)
+>
+> Remove the old native package before installing Kairna. The two packages share Dolphin plugin paths. The instructions below are for existing DwarFSctl installations.
 
 <p align="center">DwarFS images, integrated with KDE Plasma and Dolphin.</p>
 
